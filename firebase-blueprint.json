@@ -1,0 +1,265 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private kitchen preferences and starter seeding status for a home cook. Contains no email or phone PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching request.auth.uid.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "First name or kitchen nickname shown in the greeting.",
+          "maxLength": 80
+        },
+        "unitSystem": {
+          "type": "string",
+          "description": "Preferred measurement unit label.",
+          "enum": ["us", "metric"]
+        },
+        "seededStarters": {
+          "type": "boolean",
+          "description": "Whether the user has imported the starter cafe recipes once."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on profile creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on every change."
+        }
+      },
+      "required": ["uid", "displayName", "unitSystem", "seededStarters", "createdAt", "updatedAt"]
+    },
+    "Recipe": {
+      "title": "Recipe",
+      "description": "A home cook's saved recipe card with structured ingredients, method steps, timing, and warm cafe photo or typographic tone.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching path userId and request.auth.uid.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Recipe title.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Short appetizing summary displayed on cards and recipe header.",
+          "maxLength": 180
+        },
+        "category": {
+          "type": "string",
+          "description": "Meal category for filtering.",
+          "enum": ["Breakfast", "Baking", "Supper", "Soup & Salad", "Sweet", "Drinks"]
+        },
+        "prepMinutes": {
+          "type": "number",
+          "description": "Active preparation time in minutes (0 to 600)."
+        },
+        "cookMinutes": {
+          "type": "number",
+          "description": "Cooking or baking time in minutes (0 to 1440)."
+        },
+        "servings": {
+          "type": "number",
+          "description": "Base yield servings count (1 to 48)."
+        },
+        "difficulty": {
+          "type": "string",
+          "description": "Effort label.",
+          "enum": ["Easy", "Moderate", "Weekend"]
+        },
+        "photoKey": {
+          "type": "string",
+          "description": "Key for curated local cafe photography or 'none' for typographic card.",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional external HTTPS image URL or empty string. Never base64.",
+          "maxLength": 500
+        },
+        "cardTone": {
+          "type": "string",
+          "description": "Warm background surface tone used for typographic cards and image fallbacks.",
+          "enum": ["oat", "sage", "honey", "cocoa", "berry", "linen"]
+        },
+        "ingredients": {
+          "type": "array",
+          "description": "Bounded list of up to 40 structured ingredient objects {amount, unit, name}."
+        },
+        "steps": {
+          "type": "array",
+          "description": "Bounded list of up to 30 preparation step strings."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Personal kitchen notes, swaps, and tasting memories.",
+          "maxLength": 1200
+        },
+        "source": {
+          "type": "string",
+          "description": "Optional recipe attribution or family source.",
+          "maxLength": 120
+        },
+        "collectionId": {
+          "type": "string",
+          "description": "Optional notebook/collection document ID or empty string.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "isFavorite": {
+          "type": "boolean",
+          "description": "Whether the recipe is starred as a favorite."
+        },
+        "timesCooked": {
+          "type": "number",
+          "description": "Count of times cooked by the user (0 to 9999)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on every modification."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "subtitle",
+        "category",
+        "prepMinutes",
+        "cookMinutes",
+        "servings",
+        "difficulty",
+        "photoKey",
+        "photoUrl",
+        "cardTone",
+        "ingredients",
+        "steps",
+        "notes",
+        "source",
+        "collectionId",
+        "isFavorite",
+        "timesCooked",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RecipeCollection": {
+      "title": "RecipeCollection",
+      "description": "A user-created recipe notebook used to group related recipes.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching path userId and request.auth.uid.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Notebook title.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "description": {
+          "type": "string",
+          "description": "Short description of the notebook.",
+          "maxLength": 160
+        },
+        "tone": {
+          "type": "string",
+          "description": "Warm color tone for the notebook cover.",
+          "enum": ["oat", "sage", "honey", "cocoa", "berry", "linen"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on every modification."
+        }
+      },
+      "required": ["ownerId", "name", "description", "tone", "createdAt", "updatedAt"]
+    },
+    "GroceryItem": {
+      "title": "GroceryItem",
+      "description": "An item on the home cook's synced shopping list.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching path userId and request.auth.uid.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "description": "Human-readable grocery line item (e.g., 2 cups bread flour).",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "recipeTitle": {
+          "type": "string",
+          "description": "Optional recipe name this item came from.",
+          "maxLength": 100
+        },
+        "checked": {
+          "type": "boolean",
+          "description": "Whether the item has been picked up."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on every modification."
+        }
+      },
+      "required": ["ownerId", "label", "recipeTitle", "checked", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/{profileId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private kitchen preferences document (only profileId 'info' is permitted)."
+    },
+    "/users/{userId}/recipes/{recipeId}": {
+      "schema": { "$ref": "#/entities/Recipe" },
+      "description": "Personal saved recipes belonging strictly to userId."
+    },
+    "/users/{userId}/collections/{collectionId}": {
+      "schema": { "$ref": "#/entities/RecipeCollection" },
+      "description": "Personal recipe notebooks belonging strictly to userId."
+    },
+    "/users/{userId}/groceries/{itemId}": {
+      "schema": { "$ref": "#/entities/GroceryItem" },
+      "description": "Synced grocery list items belonging strictly to userId."
+    }
+  }
+}

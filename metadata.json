@@ -1,0 +1,6 @@
+{
+  "name": "Cupboard & Crumb",
+  "description": "A cozy recipe saver for home cooks with photo cards, serving scaling, grocery lists, and warm cafe styling across phone and laptop.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
