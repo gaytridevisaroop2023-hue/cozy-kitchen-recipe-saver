@@ -1,39 +1,72 @@
 import { useState } from 'react';
-import { Check, Plus, ShoppingBasket, Trash2 } from 'lucide-react';
+import { Check, Pencil, Plus, ShoppingBasket, Trash2, X } from 'lucide-react';
 import type { GroceryItem } from '../types/recipe';
 import { BLUEPRINT_LIMITS } from '../lib/scaling';
+import {
+  GROCERY_UNITS,
+  STARTER_GROCERY_ITEMS,
+  formatGroceryLabel,
+  parseGroceryLabel,
+} from '../lib/grocery';
 
 interface GroceriesViewProps {
   items: GroceryItem[];
-  onAddItem: (label: string) => Promise<void>;
+  onAddItem: (label: string, recipeTitle?: string) => Promise<void>;
+  onUpdateItem: (item: GroceryItem, nextLabel: string) => Promise<void>;
   onToggleItem: (item: GroceryItem) => Promise<void>;
   onDeleteItem: (item: GroceryItem) => Promise<void>;
   onClearChecked: () => Promise<void>;
+  onLoadStarterStaples: () => Promise<void>;
 }
 
 export function GroceriesView({
   items,
   onAddItem,
+  onUpdateItem,
   onToggleItem,
   onDeleteItem,
   onClearChecked,
+  onLoadStarterStaples,
 }: GroceriesViewProps) {
-  const [newItem, setNewItem] = useState('');
+  const [newQty, setNewQty] = useState('');
+  const [newUnit, setNewUnit] = useState('');
+  const [newName, setNewName] = useState('');
   const [adding, setAdding] = useState(false);
+  const [loadingStaples, setLoadingStaples] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editQty, setEditQty] = useState('');
+  const [editUnit, setEditUnit] = useState('');
+  const [editName, setEditName] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const remaining = items.filter((i) => !i.checked);
   const completed = items.filter((i) => i.checked);
 
+  const existingNamesLower = new Set(
+    items.map((i) => parseGroceryLabel(i.label).name.trim().toLowerCase())
+  );
+  const quickStaples = STARTER_GROCERY_ITEMS.filter(
+    (s) => !existingNamesLower.has(s.name.toLowerCase())
+  ).slice(0, 6);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = newItem.trim().slice(0, BLUEPRINT_LIMITS.groceryLabelMax);
-    if (!trimmed) return;
+    if (!newName.trim()) {
+      setAddError('Enter an ingredient name first.');
+      return;
+    }
+    const label = formatGroceryLabel(newQty, newUnit, newName);
+    if (!label) return;
     setAddError(null);
     setAdding(true);
     try {
-      await onAddItem(trimmed);
-      setNewItem('');
+      await onAddItem(label);
+      setNewQty('');
+      setNewUnit('');
+      setNewName('');
     } catch {
       setAddError('Could not add that item right now. Please try again.');
     } finally {
@@ -41,8 +74,212 @@ export function GroceriesView({
     }
   };
 
+  const handleQuickAddStaple = async (qty: string, unit: string, name: string) => {
+    setAddError(null);
+    try {
+      await onAddItem(formatGroceryLabel(qty, unit, name), 'Kitchen staple');
+    } catch {
+      setAddError('Could not add that staple right now.');
+    }
+  };
+
+  const startEditing = (item: GroceryItem) => {
+    const parsed = parseGroceryLabel(item.label);
+    setEditingId(item.id);
+    setEditQty(parsed.quantity);
+    setEditUnit(parsed.unit);
+    setEditName(parsed.name);
+    setEditError(null);
+  };
+
+  const cancelEditing = () => {
+    setEditingId(null);
+    setEditQty('');
+    setEditUnit('');
+    setEditName('');
+    setEditError(null);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent, item: GroceryItem) => {
+    e.preventDefault();
+    if (!editName.trim()) {
+      setEditError('Ingredient name cannot be empty.');
+      return;
+    }
+    const nextLabel = formatGroceryLabel(editQty, editUnit, editName);
+    if (nextLabel === item.label) {
+      cancelEditing();
+      return;
+    }
+    setSavingEdit(true);
+    setEditError(null);
+    try {
+      await onUpdateItem(item, nextLabel);
+      cancelEditing();
+    } catch {
+      setEditError('Could not save changes right now. Please try again.');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleLoadAllStaples = async () => {
+    setLoadingStaples(true);
+    setAddError(null);
+    try {
+      await onLoadStarterStaples();
+    } catch {
+      setAddError('Could not add kitchen staples right now.');
+    } finally {
+      setLoadingStaples(false);
+    }
+  };
+
+  const renderRow = (item: GroceryItem, isChecked: boolean) => {
+    const isEditing = editingId === item.id;
+
+    if (isEditing) {
+      return (
+        <form
+          key={item.id}
+          onSubmit={(e) => handleSaveEdit(e, item)}
+          className="px-4 sm:px-5 py-3.5 bg-cream/70 space-y-2.5"
+        >
+          <div className="flex flex-wrap sm:flex-nowrap gap-2">
+            <input
+              type="text"
+              value={editQty}
+              onChange={(e) => setEditQty(e.target.value)}
+              placeholder="Qty"
+              aria-label="Edit quantity"
+              maxLength={16}
+              className="w-20 min-h-[40px] px-3 rounded-xl bg-milk border border-walnut-line text-sm text-espresso placeholder:text-muted tabular-nums"
+            />
+            <select
+              value={editUnit}
+              onChange={(e) => setEditUnit(e.target.value)}
+              aria-label="Edit unit"
+              className="w-24 min-h-[40px] px-2.5 rounded-xl bg-milk border border-walnut-line text-sm text-espresso cursor-pointer"
+            >
+              {GROCERY_UNITS.map((u) => (
+                <option key={u.value || 'none'} value={u.value}>
+                  {u.label}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              autoFocus
+              value={editName}
+              onChange={(e) => {
+                setEditName(e.target.value);
+                if (editError) setEditError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') cancelEditing();
+              }}
+              placeholder="Ingredient name"
+              aria-label="Edit ingredient name"
+              maxLength={BLUEPRINT_LIMITS.groceryLabelMax}
+              className="flex-1 min-w-[160px] min-h-[40px] px-3 rounded-xl bg-milk border border-walnut-line text-sm text-espresso placeholder:text-muted"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs text-[#8F2D24] font-medium min-h-[16px]">
+              {editError && <span role="alert">{editError}</span>}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={cancelEditing}
+                className="inline-flex items-center gap-1 min-h-[34px] px-3 rounded-lg bg-oat hover:bg-beige text-espresso text-xs font-medium cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit || !editName.trim()}
+                className="inline-flex items-center gap-1 min-h-[34px] px-3.5 rounded-lg bg-espresso-btn hover:bg-espresso-hover text-milk text-xs font-medium cursor-pointer disabled:opacity-50"
+              >
+                <Check className="w-3.5 h-3.5" />
+                {savingEdit ? 'Saving...' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </form>
+      );
+    }
+
+    return (
+      <div
+        key={item.id}
+        className={`flex items-center gap-2 px-4 sm:px-5 transition-colors ${
+          isChecked ? 'min-h-[52px] bg-cream/40' : 'min-h-[56px] hover:bg-cream/50'
+        }`}
+      >
+        <button
+          type="button"
+          aria-pressed={isChecked}
+          onClick={() => onToggleItem(item)}
+          className="flex-1 flex items-center gap-3.5 py-2.5 text-left cursor-pointer min-w-0"
+        >
+          <span
+            className={`w-5 h-5 shrink-0 rounded-md flex items-center justify-center border transition-colors ${
+              isChecked
+                ? 'bg-sage border-sage text-milk'
+                : 'border-muted/50 bg-milk'
+            }`}
+          >
+            {isChecked && <Check className="w-3.5 h-3.5" strokeWidth={2.5} />}
+          </span>
+          <div className="min-w-0">
+            <div
+              className={`leading-snug break-words ${
+                isChecked
+                  ? 'text-[14.5px] text-muted line-through'
+                  : 'text-[15px] text-espresso'
+              }`}
+            >
+              {item.label}
+            </div>
+            {item.recipeTitle && (
+              <div
+                className={`text-xs truncate ${
+                  isChecked ? 'text-muted/70' : 'text-muted'
+                }`}
+              >
+                {item.recipeTitle}
+              </div>
+            )}
+          </div>
+        </button>
+
+        <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => startEditing(item)}
+            aria-label={`Edit ${item.label}`}
+            className="min-h-[40px] min-w-[38px] flex items-center justify-center rounded-lg text-muted hover:text-espresso hover:bg-oat/70 transition-colors cursor-pointer"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onDeleteItem(item)}
+            aria-label={`Remove ${item.label}`}
+            className="min-h-[40px] min-w-[38px] flex items-center justify-center rounded-lg text-muted hover:text-[#8F2D24] hover:bg-[#F8E9E6]/60 transition-colors cursor-pointer"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <section className="max-w-3xl space-y-6">
+    <section className="max-w-3xl space-y-6 animate-fade-up">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-walnut-line">
         <div>
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-espresso tracking-tight">
@@ -51,126 +288,129 @@ export function GroceriesView({
           <p className="text-sm sm:text-[15px] text-umber mt-1.5 tabular-nums">
             {remaining.length === 0
               ? 'Nothing left to grab right now.'
-              : `${remaining.length} ${remaining.length === 1 ? 'thing' : 'things'} to pick up`}
-            {completed.length > 0 && ` · ${completed.length} in your basket`}
+              : `${remaining.length} ${remaining.length === 1 ? 'item' : 'items'} to pick up`}
+            {completed.length > 0 && ` · ${completed.length} purchased`}
           </p>
         </div>
 
-        {completed.length > 0 && (
-          <button
-            type="button"
-            onClick={onClearChecked}
-            className="min-h-[42px] px-4 rounded-xl bg-oat hover:bg-walnut-line/80 text-espresso text-xs font-medium whitespace-nowrap self-start sm:self-auto cursor-pointer"
-          >
-            Clear checked items
-          </button>
-        )}
+        <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+          {quickStaples.length > 0 && items.length === 0 && (
+            <button
+              type="button"
+              disabled={loadingStaples}
+              onClick={handleLoadAllStaples}
+              className="min-h-[42px] px-4 rounded-xl bg-oat hover:bg-beige text-espresso text-xs font-medium whitespace-nowrap cursor-pointer disabled:opacity-60"
+            >
+              {loadingStaples ? 'Adding...' : 'Add kitchen essentials'}
+            </button>
+          )}
+          {completed.length > 0 && (
+            <button
+              type="button"
+              onClick={onClearChecked}
+              className="min-h-[42px] px-4 rounded-xl bg-oat hover:bg-walnut-line/80 text-espresso text-xs font-medium whitespace-nowrap cursor-pointer"
+            >
+              Clear purchased
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Add Quick Item */}
-      <div className="space-y-2">
-        <form onSubmit={handleSubmit} className="flex gap-2.5">
+      {/* Add Item Form with Quantity, Unit & Name */}
+      <div className="space-y-2.5">
+        <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+          <input
+            type="text"
+            maxLength={16}
+            value={newQty}
+            onChange={(e) => setNewQty(e.target.value)}
+            placeholder="Qty (e.g., 1)"
+            aria-label="Quantity"
+            className="sm:col-span-2 min-h-[46px] px-3.5 rounded-xl bg-milk border border-walnut-line text-sm text-espresso placeholder:text-muted tabular-nums"
+          />
+          <select
+            value={newUnit}
+            onChange={(e) => setNewUnit(e.target.value)}
+            aria-label="Measurement unit"
+            className="sm:col-span-2 min-h-[46px] px-3 rounded-xl bg-milk border border-walnut-line text-sm text-espresso cursor-pointer"
+          >
+            {GROCERY_UNITS.map((u) => (
+              <option key={u.value || 'none'} value={u.value}>
+                {u.label}
+              </option>
+            ))}
+          </select>
           <input
             type="text"
             maxLength={BLUEPRINT_LIMITS.groceryLabelMax}
-            value={newItem}
+            value={newName}
             onChange={(e) => {
-              setNewItem(e.target.value);
+              setNewName(e.target.value);
               if (addError) setAddError(null);
             }}
-            placeholder="Add an ingredient, e.g., salted butter or lemons"
+            placeholder="Ingredient, e.g., potatoes, onions, tomatoes..."
             aria-label="Add a market list item"
-            className="flex-1 min-h-[46px] px-4 rounded-xl bg-milk border border-walnut-line text-sm text-espresso placeholder:text-muted"
+            className="sm:col-span-6 min-h-[46px] px-4 rounded-xl bg-milk border border-walnut-line text-sm text-espresso placeholder:text-muted"
           />
           <button
             type="submit"
-            disabled={adding || !newItem.trim()}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[46px] px-5 rounded-xl bg-espresso-btn hover:bg-espresso-hover text-milk text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            disabled={adding || !newName.trim()}
+            className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 min-h-[46px] px-4 rounded-xl bg-espresso-btn hover:bg-espresso-hover text-milk text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
           >
             <Plus className="w-4 h-4" />
             Add
           </button>
         </form>
+
         {addError && (
           <p role="alert" className="text-xs text-[#8F2D24] font-medium px-1">
             {addError}
           </p>
         )}
+
+        {/* Quick-Add Missing Kitchen Staples */}
+        {items.length > 0 && quickStaples.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+            <span className="text-muted">Quick add:</span>
+            {quickStaples.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => handleQuickAddStaple(s.quantity, s.unit, s.name)}
+                className="text-umber hover:text-roast underline decoration-walnut-line underline-offset-4 hover:decoration-roast transition-colors cursor-pointer capitalize"
+              >
+                + {s.name}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {items.length === 0 ? (
-        <div className="py-16 px-6 rounded-2xl bg-milk border border-walnut-line text-center">
-          <ShoppingBasket className="w-7 h-7 text-muted mx-auto mb-3" strokeWidth={1.6} />
-          <h2 className="font-display text-xl font-semibold text-espresso mb-1.5">
-            Your pantry looks well stocked
-          </h2>
-          <p className="text-sm text-umber max-w-md mx-auto">
-            Open any recipe and send missing ingredients straight here, or jot down a quick note above before heading out.
-          </p>
+        <div className="py-16 px-6 rounded-2xl bg-milk border border-walnut-line text-center space-y-4">
+          <ShoppingBasket className="w-7 h-7 text-muted mx-auto" strokeWidth={1.6} />
+          <div>
+            <h2 className="font-display text-xl font-semibold text-espresso mb-1.5">
+              Your pantry looks well stocked
+            </h2>
+            <p className="text-sm text-umber max-w-md mx-auto">
+              Open any recipe and send its ingredients straight here, add items manually above with quantity and unit, or load everyday cooking staples.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={loadingStaples}
+            onClick={handleLoadAllStaples}
+            className="inline-flex items-center gap-2 min-h-[42px] px-4 rounded-xl bg-oat hover:bg-beige text-espresso text-xs sm:text-sm font-medium cursor-pointer disabled:opacity-60"
+          >
+            <Plus className="w-4 h-4 text-roast" />
+            {loadingStaples ? 'Adding...' : 'Add 12 everyday staples'}
+          </button>
         </div>
       ) : (
         <div className="bg-milk border border-walnut-line rounded-2xl overflow-hidden divide-y divide-walnut-line/70">
-          {remaining.map((item) => (
-            <div
-              key={item.id}
-              className="flex items-center gap-3 px-4 sm:px-5 min-h-[56px] hover:bg-cream/50 transition-colors"
-            >
-              <button
-                type="button"
-                aria-pressed={false}
-                onClick={() => onToggleItem(item)}
-                className="flex-1 flex items-center gap-3.5 py-3 text-left cursor-pointer min-w-0"
-              >
-                <span className="w-5 h-5 shrink-0 rounded-md border border-muted/50 bg-milk flex items-center justify-center" />
-                <div className="min-w-0">
-                  <div className="text-[15px] text-espresso leading-snug break-words">{item.label}</div>
-                  {item.recipeTitle && (
-                    <div className="text-xs text-muted truncate">{item.recipeTitle}</div>
-                  )}
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => onDeleteItem(item)}
-                aria-label={`Remove ${item.label}`}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-muted hover:text-[#8F2D24] cursor-pointer shrink-0"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          ))}
-
-          {completed.map((item) => (
-            <div
-              key={item.id}
-              className="flex items-center gap-3 px-4 sm:px-5 min-h-[52px] bg-cream/40"
-            >
-              <button
-                type="button"
-                aria-pressed={true}
-                onClick={() => onToggleItem(item)}
-                className="flex-1 flex items-center gap-3.5 py-2.5 text-left cursor-pointer min-w-0"
-              >
-                <span className="w-5 h-5 shrink-0 rounded-md bg-sage border border-sage text-milk flex items-center justify-center">
-                  <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-[14.5px] text-muted line-through leading-snug break-words">{item.label}</div>
-                  {item.recipeTitle && (
-                    <div className="text-xs text-muted/70 truncate">{item.recipeTitle}</div>
-                  )}
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => onDeleteItem(item)}
-                aria-label={`Remove ${item.label}`}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-muted hover:text-[#8F2D24] cursor-pointer shrink-0"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          ))}
+          {remaining.map((item) => renderRow(item, false))}
+          {completed.map((item) => renderRow(item, true))}
         </div>
       )}
     </section>

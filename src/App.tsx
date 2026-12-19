@@ -67,6 +67,11 @@ import {
 import { deleteUploadedPhoto } from './lib/imageStore';
 import { BLUEPRINT_LIMITS, isSafePhotoUrl, isValidIdString } from './lib/scaling';
 import {
+  STARTER_GROCERY_ITEMS,
+  buildGuestStarterGroceries,
+  formatGroceryLabel,
+} from './lib/grocery';
+import {
   buildCloudShareUrl,
   decodeLocalSharePayload,
   generateShareId,
@@ -89,7 +94,8 @@ type SortOption = 'newest' | 'quickest' | 'title' | 'most-cooked';
 const GUEST_RECIPES_KEY = 'cupboard_guest_recipes_v3';
 const LEGACY_GUEST_RECIPES_KEY = 'cupboard_guest_recipes_v2';
 const GUEST_NOTEBOOKS_KEY = 'cupboard_guest_notebooks_v2';
-const GUEST_GROCERIES_KEY = 'cupboard_guest_groceries_v2';
+const GUEST_GROCERIES_KEY = 'cupboard_guest_groceries_v3';
+const LEGACY_GUEST_GROCERIES_KEY = 'cupboard_guest_groceries_v2';
 
 function toMillis(val: unknown): number {
   if (!val) return 0;
@@ -170,11 +176,20 @@ function loadGuestNotebooks(): RecipeCollection[] {
 function loadGuestGroceries(): GroceryItem[] {
   try {
     const raw = localStorage.getItem(GUEST_GROCERIES_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.slice(0, 100) : [];
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.slice(0, 100) : [];
+    }
+    const legacyRaw = localStorage.getItem(LEGACY_GUEST_GROCERIES_KEY);
+    if (legacyRaw) {
+      const legacyParsed = JSON.parse(legacyRaw);
+      if (Array.isArray(legacyParsed) && legacyParsed.length > 0) {
+        return legacyParsed.slice(0, 100);
+      }
+    }
+    return buildGuestStarterGroceries();
   } catch {
-    return [];
+    return buildGuestStarterGroceries();
   }
 }
 
@@ -897,7 +912,9 @@ function RecipeBoxApp() {
     if (!uid || !cloudEnabled || syncingLocal) return;
     const customLocalRecipes = guestRecipes.filter((r) => !r.id.startsWith('starter-'));
     const localNotebooks = guestNotebooks.slice(0, 15);
-    const localGroceries = guestGroceries.slice(0, 40);
+    const localGroceries = guestGroceries
+      .filter((g) => !g.id.startsWith('starter-gro-'))
+      .slice(0, 40);
     if (customLocalRecipes.length === 0 && localNotebooks.length === 0 && localGroceries.length === 0) {
       return;
     }
@@ -1509,6 +1526,94 @@ function RecipeBoxApp() {
     }
   };
 
+  const handleUpdateGroceryItem = async (item: GroceryItem, nextLabel: string) => {
+    const cleanLabel = nextLabel.trim().slice(0, BLUEPRINT_LIMITS.groceryLabelMax);
+    if (!cleanLabel) return;
+    if (!cloudEnabled || !uid) {
+      setGuestGroceries((prev) =>
+        prev.map((g) =>
+          g.id === item.id ? { ...g, label: cleanLabel, updatedAt: Date.now() } : g
+        )
+      );
+      showToast('Updated market list item.');
+      return;
+    }
+    const path = `users/${uid}/groceries/${item.id}`;
+    try {
+      await updateDoc(doc(db, 'users', uid, 'groceries', item.id), {
+        label: cleanLabel,
+        recipeTitle: item.recipeTitle.slice(0, 100),
+        checked: Boolean(item.checked),
+        updatedAt: serverTimestamp(),
+      });
+      showToast('Updated market list item.');
+    } catch (error) {
+      reportCloudError(
+        error,
+        OperationType.UPDATE,
+        path,
+        'Could not update that item right now.',
+        true
+      );
+    }
+  };
+
+  const handleLoadStarterGroceries = async () => {
+    const existingLabels = new Set(
+      activeGroceries.map((g) => g.label.trim().toLowerCase())
+    );
+    const toAdd = STARTER_GROCERY_ITEMS.map((item) => ({
+      id: item.id,
+      label: formatGroceryLabel(item.quantity, item.unit, item.name),
+      recipeTitle: item.recipeTitle,
+    })).filter((item) => !existingLabels.has(item.label.trim().toLowerCase()));
+
+    if (toAdd.length === 0) {
+      showToast('All everyday kitchen staples are already on your list.');
+      return;
+    }
+
+    if (!cloudEnabled || !uid) {
+      const now = Date.now();
+      const created: GroceryItem[] = toAdd.map((item, idx) => ({
+        id: item.id,
+        ownerId: 'local',
+        label: item.label,
+        recipeTitle: item.recipeTitle,
+        checked: false,
+        createdAt: now - idx * 1000,
+        updatedAt: now - idx * 1000,
+      }));
+      setGuestGroceries((prev) => [...created, ...prev]);
+      showToast(`Added ${created.length} kitchen staples to your market list.`);
+      return;
+    }
+
+    const batch = writeBatch(db);
+    toAdd.forEach((item) => {
+      batch.set(doc(db, 'users', uid, 'groceries', item.id), {
+        ownerId: uid,
+        label: item.label,
+        recipeTitle: item.recipeTitle,
+        checked: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+    try {
+      await batch.commit();
+      showToast(`Added ${toAdd.length} kitchen staples to your market list.`);
+    } catch (error) {
+      reportCloudError(
+        error,
+        OperationType.WRITE,
+        `users/${uid}/groceries`,
+        'Could not add kitchen staples right now.',
+        true
+      );
+    }
+  };
+
   const handleToggleGroceryItem = async (item: GroceryItem) => {
     if (!cloudEnabled || !uid) {
       setGuestGroceries((prev) =>
@@ -1609,7 +1714,7 @@ function RecipeBoxApp() {
   const pendingLocalCount = cloudEnabled
     ? guestRecipes.filter((r) => !r.id.startsWith('starter-')).length +
       guestNotebooks.length +
-      guestGroceries.length
+      guestGroceries.filter((g) => !g.id.startsWith('starter-gro-')).length
     : 0;
 
   return (
@@ -1939,9 +2044,9 @@ function RecipeBoxApp() {
                           className="min-h-[42px] px-3 rounded-xl bg-milk border border-walnut-line text-sm text-espresso cursor-pointer"
                         >
                           <option value="newest">Newest first</option>
-                          <option value="quickest">Quickest first</option>
+                          <option value="quickest">Cooking time (quickest)</option>
                           <option value="most-cooked">Most cooked</option>
-                          <option value="title">A to Z</option>
+                          <option value="title">Recipe name (A–Z)</option>
                         </select>
                       </div>
                     </div>
@@ -2104,10 +2209,12 @@ function RecipeBoxApp() {
             {activeTab === 'groceries' && (
               <GroceriesView
                 items={activeGroceries}
-                onAddItem={(label) => handleAddGroceryItem(label)}
+                onAddItem={(label, recipeTitle) => handleAddGroceryItem(label, recipeTitle)}
+                onUpdateItem={handleUpdateGroceryItem}
                 onToggleItem={handleToggleGroceryItem}
                 onDeleteItem={handleDeleteGroceryItem}
                 onClearChecked={handleClearCheckedGroceries}
+                onLoadStarterStaples={handleLoadStarterGroceries}
               />
             )}
           </>
