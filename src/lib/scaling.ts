@@ -153,7 +153,16 @@ const FRACTION_SYMBOLS: Record<string, string> = {
 };
 
 function parseAmountToNumber(raw: string): number | null {
-  const cleaned = raw.trim().replace('¼', ' 1/4').replace('½', ' 1/2').replace('¾', ' 3/4').replace('⅓', ' 1/3').replace('⅔', ' 2/3');
+  const cleaned = raw
+    .trim()
+    .replace(/¼/g, ' 1/4')
+    .replace(/½/g, ' 1/2')
+    .replace(/¾/g, ' 3/4')
+    .replace(/⅓/g, ' 1/3')
+    .replace(/⅔/g, ' 2/3')
+    .replace(/⅛/g, ' 1/8')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!cleaned) return null;
 
   // Mixed number e.g. "1 1/2"

@@ -63,7 +63,7 @@
         "category": {
           "type": "string",
           "description": "Meal category for filtering.",
-          "enum": ["Breakfast", "Baking", "Supper", "Soup & Salad", "Sweet", "Drinks"]
+          "enum": ["Breakfast", "Lunch", "Dinner", "Snacks", "Desserts", "Baking", "Supper", "Soup & Salad", "Sweet", "Drinks"]
         },
         "prepMinutes": {
           "type": "number",
@@ -242,6 +242,128 @@
         }
       },
       "required": ["ownerId", "label", "recipeTitle", "checked", "createdAt", "updatedAt"]
+    },
+    "SharedRecipe": {
+      "title": "SharedRecipe",
+      "description": "A read-only recipe snapshot explicitly shared by its owner via an unguessable link ID. Contains no email, phone, or private account data.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching request.auth.uid.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sourceRecipeId": {
+          "type": "string",
+          "description": "Private recipe document ID this shared copy originated from.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "description": "First name or kitchen nickname shown on the shared card.",
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "description": "Recipe title.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Short appetizing summary.",
+          "maxLength": 180
+        },
+        "category": {
+          "type": "string",
+          "description": "Meal category.",
+          "enum": ["Breakfast", "Lunch", "Dinner", "Snacks", "Desserts", "Baking", "Supper", "Soup & Salad", "Sweet", "Drinks"]
+        },
+        "prepMinutes": {
+          "type": "number",
+          "description": "Active preparation time in minutes (0 to 600)."
+        },
+        "cookMinutes": {
+          "type": "number",
+          "description": "Cooking or baking time in minutes (0 to 1440)."
+        },
+        "servings": {
+          "type": "number",
+          "description": "Base yield servings count (1 to 48)."
+        },
+        "difficulty": {
+          "type": "string",
+          "description": "Effort label.",
+          "enum": ["Easy", "Moderate", "Weekend"]
+        },
+        "photoKey": {
+          "type": "string",
+          "description": "Curated local cafe photo key or 'none'. Never local upload keys.",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional external HTTPS image URL or empty string.",
+          "maxLength": 500
+        },
+        "cardTone": {
+          "type": "string",
+          "description": "Warm background surface tone.",
+          "enum": ["oat", "sage", "honey", "cocoa", "berry", "linen"]
+        },
+        "ingredients": {
+          "type": "array",
+          "description": "Bounded list of up to 40 structured ingredient objects {amount, unit, name}."
+        },
+        "steps": {
+          "type": "array",
+          "description": "Bounded list of up to 30 preparation step strings."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Kitchen notes shared with the recipe.",
+          "maxLength": 1200
+        },
+        "source": {
+          "type": "string",
+          "description": "Optional recipe attribution or family source.",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on every modification."
+        }
+      },
+      "required": [
+        "ownerId",
+        "sourceRecipeId",
+        "authorName",
+        "title",
+        "subtitle",
+        "category",
+        "prepMinutes",
+        "cookMinutes",
+        "servings",
+        "difficulty",
+        "photoKey",
+        "photoUrl",
+        "cardTone",
+        "ingredients",
+        "steps",
+        "notes",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -260,6 +382,10 @@
     "/users/{userId}/groceries/{itemId}": {
       "schema": { "$ref": "#/entities/GroceryItem" },
       "description": "Synced grocery list items belonging strictly to userId."
+    },
+    "/sharedRecipes/{shareId}": {
+      "schema": { "$ref": "#/entities/SharedRecipe" },
+      "description": "Explicitly shared read-only recipe snapshots readable by anyone with the exact unguessable shareId. Listing is restricted to the owner."
     }
   }
 }

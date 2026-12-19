@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
-  signInWithPopup,
+  sendEmailVerification,
   signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import {
@@ -23,16 +24,21 @@ import {
 } from 'firebase/firestore';
 import {
   BookOpen,
+  CloudUpload,
   Heart,
   LogIn,
   LogOut,
+  MailWarning,
   Plus,
+  RefreshCw,
   Search,
+  User as UserIcon,
   UtensilsCrossed,
   X,
 } from 'lucide-react';
 import {
   RECIPE_CATEGORIES,
+  normalizeCategory,
   type ActiveTab,
   type CardTone,
   type GroceryItem,
@@ -40,6 +46,8 @@ import {
   type RecipeCategory,
   type RecipeCollection,
   type RecipeDraft,
+  type SharedRecipe,
+  type UnitSystem,
   type UserProfile,
 } from './types/recipe';
 import {
@@ -51,24 +59,37 @@ import {
   OperationType,
   auth,
   db,
-  googleProvider,
+  getFriendlyAuthError,
   handleFirestoreError,
   isQuotaError,
   testConnection,
 } from './lib/firebase';
+import { deleteUploadedPhoto } from './lib/imageStore';
 import { BLUEPRINT_LIMITS, isValidIdString } from './lib/scaling';
+import {
+  buildCloudShareUrl,
+  decodeLocalSharePayload,
+  generateShareId,
+  sanitizePhotoKeyForSharing,
+} from './lib/share';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
+import { DashboardStats } from './components/DashboardStats';
 import { RecipeCard } from './components/RecipeCard';
-import { RecipeDetailModal } from './components/RecipeDetailModal';
+import { RecipeDetailView } from './components/RecipeDetailView';
 import { RecipeEditorModal } from './components/RecipeEditorModal';
 import { NotebooksView } from './components/NotebooksView';
 import { GroceriesView } from './components/GroceriesView';
+import { AuthModal, type AuthMode } from './components/AuthModal';
+import { ProfileModal } from './components/ProfileModal';
+import { ShareRecipeModal } from './components/ShareRecipeModal';
+import { SharedRecipeView } from './components/SharedRecipeView';
 
-type SortOption = 'newest' | 'quickest' | 'title';
+type SortOption = 'newest' | 'quickest' | 'title' | 'most-cooked';
 
-const GUEST_FAVS_KEY = 'cupboard_guest_favs_v1';
-const GUEST_GROCERIES_KEY = 'cupboard_guest_groceries_v1';
+const GUEST_RECIPES_KEY = 'cupboard_guest_recipes_v2';
+const GUEST_NOTEBOOKS_KEY = 'cupboard_guest_notebooks_v2';
+const GUEST_GROCERIES_KEY = 'cupboard_guest_groceries_v2';
 
 function toMillis(val: unknown): number {
   if (!val) return 0;
@@ -84,27 +105,70 @@ function makeDocId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${rand}`;
 }
 
-function loadGuestGroceries(): GroceryItem[] {
+function loadGuestRecipes(): Recipe[] {
   try {
-    const raw = localStorage.getItem(GUEST_GROCERIES_KEY);
+    const raw = localStorage.getItem(GUEST_RECIPES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map((r) => ({
+          ...r,
+          category: normalizeCategory(String(r.category || 'Dinner')),
+          isStarter: false,
+        }));
+      }
+    }
+  } catch {
+    // Fall back to starters
+  }
+  return buildGuestStarterRecipes().map((r) => ({ ...r, isStarter: false }));
+}
+
+function loadGuestNotebooks(): RecipeCollection[] {
+  try {
+    const raw = localStorage.getItem(GUEST_NOTEBOOKS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.slice(0, 60);
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
-function loadGuestFavs(): Record<string, boolean> {
+function loadGuestGroceries(): GroceryItem[] {
   try {
-    const raw = localStorage.getItem(GUEST_FAVS_KEY);
-    if (!raw) return {};
+    const raw = localStorage.getItem(GUEST_GROCERIES_KEY);
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return typeof parsed === 'object' && parsed !== null ? parsed : {};
+    return Array.isArray(parsed) ? parsed.slice(0, 100) : [];
   } catch {
-    return {};
+    return [];
   }
+}
+
+function getHashRoute(): {
+  recipeId: string | null;
+  shareId: string | null;
+  localSharePayload: string | null;
+} {
+  try {
+    const hash = window.location.hash;
+    if (hash.startsWith('#recipe=')) {
+      const id = decodeURIComponent(hash.slice('#recipe='.length));
+      return { recipeId: id || null, shareId: null, localSharePayload: null };
+    }
+    if (hash.startsWith('#share=')) {
+      const id = decodeURIComponent(hash.slice('#share='.length));
+      return { recipeId: null, shareId: id || null, localSharePayload: null };
+    }
+    if (hash.startsWith('#shared=')) {
+      const payload = hash.slice('#shared='.length);
+      return { recipeId: null, shareId: null, localSharePayload: payload || null };
+    }
+  } catch {
+    // Ignore malformed hash
+  }
+  return { recipeId: null, shareId: null, localSharePayload: null };
 }
 
 function RecipeBoxApp() {
@@ -113,11 +177,14 @@ function RecipeBoxApp() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
   const [cloudRecipes, setCloudRecipes] = useState<Recipe[]>([]);
-  const [notebooks, setNotebooks] = useState<RecipeCollection[]>([]);
+  const [cloudNotebooks, setCloudNotebooks] = useState<RecipeCollection[]>([]);
   const [cloudGroceries, setCloudGroceries] = useState<GroceryItem[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
+  const [cloudRecipesLoaded, setCloudRecipesLoaded] = useState(false);
 
-  const [guestFavs, setGuestFavs] = useState<Record<string, boolean>>(() => loadGuestFavs());
+  // Full local CRUD persistence when signed out (survives every refresh!)
+  const [guestRecipes, setGuestRecipes] = useState<Recipe[]>(() => loadGuestRecipes());
+  const [guestNotebooks, setGuestNotebooks] = useState<RecipeCollection[]>(() => loadGuestNotebooks());
   const [guestGroceries, setGuestGroceries] = useState<GroceryItem[]>(() => loadGuestGroceries());
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('recipes');
@@ -126,23 +193,162 @@ function RecipeBoxApp() {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('newest');
 
-  const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(null);
+  const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(() => getHashRoute().recipeId);
+  const [incomingShareId, setIncomingShareId] = useState<string | null>(() => getHashRoute().shareId);
+  const [incomingLocalSharePayload, setIncomingLocalSharePayload] = useState<string | null>(
+    () => getHashRoute().localSharePayload
+  );
+  const [viewedSharedRecipe, setViewedSharedRecipe] = useState<SharedRecipe | null>(null);
+  const [sharedLoading, setSharedLoading] = useState(false);
+  const [sharedNotFound, setSharedNotFound] = useState(false);
+
+  const [cloudShares, setCloudShares] = useState<SharedRecipe[]>([]);
+  const [shareModalRecipe, setShareModalRecipe] = useState<Recipe | null>(null);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
-  const [pendingDraftFromStarter, setPendingDraftFromStarter] = useState<Recipe | null>(null);
 
   const [toast, setToast] = useState<string | null>(null);
   const [seedingStarters, setSeedingStarters] = useState(false);
-  const [signingIn, setSigningIn] = useState(false);
+  const [syncingLocal, setSyncingLocal] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<AuthMode>('signin');
+  const [resendingVerification, setResendingVerification] = useState(false);
+  const [checkingVerification, setCheckingVerification] = useState(false);
+  const [emailVerifiedState, setEmailVerifiedState] = useState(false);
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
 
+  const toastTimerRef = useRef<number | null>(null);
   const showToast = (msg: string) => {
     setToast(msg);
-    window.setTimeout(() => {
-      setToast((current) => (current === msg ? null : current));
-    }, 3200);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 3000);
   };
 
-  // Initial Firestore connectivity probe
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Sync URL hash for direct recipe page links & refresh retention
+  useEffect(() => {
+    if (incomingShareId || incomingLocalSharePayload) return;
+    if (selectedRecipeId) {
+      const next = `#recipe=${encodeURIComponent(selectedRecipeId)}`;
+      if (window.location.hash !== next) {
+        window.history.replaceState(null, '', next);
+      }
+    } else if (window.location.hash.startsWith('#recipe=')) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }, [selectedRecipeId, incomingShareId, incomingLocalSharePayload]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const route = getHashRoute();
+      setSelectedRecipeId(route.recipeId);
+      setIncomingShareId(route.shareId);
+      setIncomingLocalSharePayload(route.localSharePayload);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  // Load shared recipe when user visits #share=<id> or #shared=<encoded>
+  useEffect(() => {
+    if (incomingLocalSharePayload) {
+      setSharedLoading(false);
+      const decoded = decodeLocalSharePayload(incomingLocalSharePayload);
+      if (decoded) {
+        setViewedSharedRecipe(decoded);
+        setSharedNotFound(false);
+      } else {
+        setViewedSharedRecipe(null);
+        setSharedNotFound(true);
+      }
+      return;
+    }
+
+    if (!incomingShareId) {
+      setViewedSharedRecipe(null);
+      setSharedLoading(false);
+      setSharedNotFound(false);
+      return;
+    }
+
+    if (!isValidIdString(incomingShareId)) {
+      setViewedSharedRecipe(null);
+      setSharedLoading(false);
+      setSharedNotFound(true);
+      return;
+    }
+
+    let cancelled = false;
+    setSharedLoading(true);
+    setSharedNotFound(false);
+
+    const path = `sharedRecipes/${incomingShareId}`;
+    getDoc(doc(db, 'sharedRecipes', incomingShareId))
+      .then((snap) => {
+        if (cancelled) return;
+        if (!snap.exists()) {
+          setViewedSharedRecipe(null);
+          setSharedNotFound(true);
+        } else {
+          const d = snap.data();
+          setViewedSharedRecipe({
+            shareId: snap.id,
+            ownerId: String(d.ownerId || ''),
+            sourceRecipeId: String(d.sourceRecipeId || ''),
+            authorName: String(d.authorName || ''),
+            title: String(d.title || 'Shared Recipe'),
+            subtitle: String(d.subtitle || ''),
+            category: normalizeCategory(String(d.category || 'Dinner')),
+            prepMinutes: Number(d.prepMinutes || 0),
+            cookMinutes: Number(d.cookMinutes || 0),
+            servings: Number(d.servings || 1),
+            difficulty: d.difficulty || 'Easy',
+            photoKey: String(d.photoKey || 'none'),
+            photoUrl: String(d.photoUrl || ''),
+            cardTone: (d.cardTone as CardTone) || 'oat',
+            ingredients: Array.isArray(d.ingredients) ? d.ingredients : [],
+            steps: Array.isArray(d.steps) ? d.steps : [],
+            notes: String(d.notes || ''),
+            source: String(d.source || ''),
+            createdAt: toMillis(d.createdAt),
+            updatedAt: toMillis(d.updatedAt),
+          });
+          setSharedNotFound(false);
+        }
+        setSharedLoading(false);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setSharedLoading(false);
+        setViewedSharedRecipe(null);
+        setSharedNotFound(true);
+        try {
+          handleFirestoreError(error, OperationType.GET, path);
+        } catch {
+          // Logged structurally above
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [incomingShareId, incomingLocalSharePayload]);
+
+  // Firestore connection check
   useEffect(() => {
     testConnection();
   }, []);
@@ -151,42 +357,84 @@ function RecipeBoxApp() {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
+      setEmailVerifiedState(Boolean(nextUser?.emailVerified));
+      setCloudSyncError(null);
       setAuthReady(true);
       if (!nextUser) {
         setProfile(null);
         setCloudRecipes([]);
-        setNotebooks([]);
+        setCloudNotebooks([]);
         setCloudGroceries([]);
+        setCloudShares([]);
         setDataLoading(false);
+        setCloudRecipesLoaded(false);
       }
     });
     return unsubscribe;
   }, []);
 
-  // Persist guest preferences locally only when signed out
+  // Save guest data immediately to localStorage
   useEffect(() => {
     try {
-      localStorage.setItem(GUEST_FAVS_KEY, JSON.stringify(guestFavs));
+      localStorage.setItem(GUEST_RECIPES_KEY, JSON.stringify(guestRecipes));
     } catch {
-      // Ignore storage errors
+      // Ignore quota errors
     }
-  }, [guestFavs]);
+  }, [guestRecipes]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(GUEST_NOTEBOOKS_KEY, JSON.stringify(guestNotebooks));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [guestNotebooks]);
 
   useEffect(() => {
     try {
       localStorage.setItem(GUEST_GROCERIES_KEY, JSON.stringify(guestGroceries));
     } catch {
-      // Ignore storage errors
+      // Ignore quota errors
     }
   }, [guestGroceries]);
 
-  // Load user profile once on sign-in (and create if missing)
   const uid = user?.uid ?? null;
   const userDisplayName = user?.displayName ?? '';
-  const userEmailVerified = user?.emailVerified ?? false;
+  const userEmailVerified = emailVerifiedState;
+  const cloudEnabled = Boolean(uid && userEmailVerified);
 
+  const reportCloudError = (
+    error: unknown,
+    operationType: OperationType,
+    path: string | null,
+    fallbackMsg: string,
+    rethrow = false
+  ) => {
+    if (isQuotaError(error)) {
+      showToast('Daily cloud limit reached. Your recipes will sync again tomorrow.');
+      if (rethrow) throw new Error('quota exceeded');
+      return;
+    }
+    const rawMsg = error instanceof Error ? error.message.toLowerCase() : '';
+    let friendly = fallbackMsg;
+    if (rawMsg.includes('permission')) {
+      friendly = 'Cloud permission denied. Please verify your email or sign in again.';
+    } else if (rawMsg.includes('offline') || rawMsg.includes('network')) {
+      friendly = 'You appear to be offline. Please check your connection and try again.';
+    }
+    try {
+      handleFirestoreError(error, operationType, path);
+    } catch (wrapped) {
+      showToast(friendly);
+      if (rethrow) {
+        throw wrapped;
+      }
+    }
+  };
+
+  // Profile load/create on sign-in (only when email is verified per hardened firestore.rules)
   useEffect(() => {
-    if (!authReady || !uid) return;
+    if (!authReady || !uid || !userEmailVerified) return;
     let cancelled = false;
 
     const loadOrCreateProfile = async () => {
@@ -203,7 +451,7 @@ function RecipeBoxApp() {
             unitSystem: d.unitSystem === 'metric' ? 'metric' : 'us',
             seededStarters: Boolean(d.seededStarters),
           });
-        } else if (userEmailVerified) {
+        } else {
           const firstName = (userDisplayName || 'Home Cook').split(' ')[0].slice(0, 80);
           await setDoc(ref, {
             uid,
@@ -223,11 +471,13 @@ function RecipeBoxApp() {
           }
         }
       } catch (error) {
-        if (isQuotaError(error)) {
-          showToast('Daily cloud limit reached. Your recipes will sync again tomorrow.');
-          return;
-        }
-        handleFirestoreError(error, OperationType.GET, path);
+        if (cancelled) return;
+        reportCloudError(
+          error,
+          OperationType.GET,
+          path,
+          'Could not load your cloud profile right now.'
+        );
       }
     };
 
@@ -237,10 +487,16 @@ function RecipeBoxApp() {
     };
   }, [authReady, uid, userDisplayName, userEmailVerified]);
 
-  // Real-time listeners for signed-in user's recipes, notebooks, and groceries
+  // Real-time Firestore sync when signed in & verified
   useEffect(() => {
-    if (!authReady || !uid) return;
+    if (!authReady || !uid || !userEmailVerified) {
+      setDataLoading(false);
+      setCloudRecipesLoaded(false);
+      return;
+    }
     setDataLoading(true);
+    setCloudRecipesLoaded(false);
+    setCloudSyncError(null);
 
     const recipesPath = `users/${uid}/recipes`;
     const recipesQuery = query(
@@ -258,7 +514,7 @@ function RecipeBoxApp() {
             ownerId: String(d.ownerId || uid),
             title: String(d.title || 'Untitled Recipe'),
             subtitle: String(d.subtitle || ''),
-            category: d.category as RecipeCategory,
+            category: normalizeCategory(String(d.category || 'Dinner')),
             prepMinutes: Number(d.prepMinutes || 0),
             cookMinutes: Number(d.cookMinutes || 0),
             servings: Number(d.servings || 1),
@@ -279,14 +535,23 @@ function RecipeBoxApp() {
         });
         setCloudRecipes(items);
         setDataLoading(false);
+        setCloudRecipesLoaded(true);
+        setCloudSyncError(null);
       },
       (error) => {
         setDataLoading(false);
+        setCloudRecipesLoaded(true);
         if (isQuotaError(error)) {
-          showToast('Daily cloud read limit reached. Please check back tomorrow.');
+          setCloudSyncError('Daily cloud read limit reached. Showing local view until tomorrow.');
+          showToast('Daily cloud read limit reached.');
           return;
         }
-        handleFirestoreError(error, OperationType.LIST, recipesPath);
+        setCloudSyncError('Could not connect to cloud recipes right now.');
+        try {
+          handleFirestoreError(error, OperationType.LIST, recipesPath);
+        } catch {
+          // Logged structurally above
+        }
       }
     );
 
@@ -304,7 +569,7 @@ function RecipeBoxApp() {
           return {
             id: docSnap.id,
             ownerId: String(d.ownerId || uid),
-            name: String(d.name || 'Untitled Notebook'),
+            name: String(d.name || 'Untitled Shelf'),
             description: String(d.description || ''),
             tone: (d.tone as CardTone) || 'oat',
             createdAt: toMillis(d.createdAt),
@@ -312,11 +577,15 @@ function RecipeBoxApp() {
           };
         });
         list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-        setNotebooks(list);
+        setCloudNotebooks(list);
       },
       (error) => {
         if (isQuotaError(error)) return;
-        handleFirestoreError(error, OperationType.LIST, notebooksPath);
+        try {
+          handleFirestoreError(error, OperationType.LIST, notebooksPath);
+        } catch {
+          // Logged structurally above
+        }
       }
     );
 
@@ -346,7 +615,57 @@ function RecipeBoxApp() {
       },
       (error) => {
         if (isQuotaError(error)) return;
-        handleFirestoreError(error, OperationType.LIST, groceriesPath);
+        try {
+          handleFirestoreError(error, OperationType.LIST, groceriesPath);
+        } catch {
+          // Logged structurally above
+        }
+      }
+    );
+
+    const sharesPath = 'sharedRecipes';
+    const sharesQuery = query(
+      collection(db, sharesPath),
+      where('ownerId', '==', uid),
+      limit(100)
+    );
+    const unsubShares = onSnapshot(
+      sharesQuery,
+      (snapshot) => {
+        const list: SharedRecipe[] = snapshot.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            shareId: docSnap.id,
+            ownerId: String(d.ownerId || uid),
+            sourceRecipeId: String(d.sourceRecipeId || ''),
+            authorName: String(d.authorName || ''),
+            title: String(d.title || 'Shared Recipe'),
+            subtitle: String(d.subtitle || ''),
+            category: normalizeCategory(String(d.category || 'Dinner')),
+            prepMinutes: Number(d.prepMinutes || 0),
+            cookMinutes: Number(d.cookMinutes || 0),
+            servings: Number(d.servings || 1),
+            difficulty: d.difficulty || 'Easy',
+            photoKey: String(d.photoKey || 'none'),
+            photoUrl: String(d.photoUrl || ''),
+            cardTone: (d.cardTone as CardTone) || 'oat',
+            ingredients: Array.isArray(d.ingredients) ? d.ingredients : [],
+            steps: Array.isArray(d.steps) ? d.steps : [],
+            notes: String(d.notes || ''),
+            source: String(d.source || ''),
+            createdAt: toMillis(d.createdAt),
+            updatedAt: toMillis(d.updatedAt),
+          };
+        });
+        setCloudShares(list);
+      },
+      (error) => {
+        if (isQuotaError(error)) return;
+        try {
+          handleFirestoreError(error, OperationType.LIST, sharesPath);
+        } catch {
+          // Logged structurally above
+        }
       }
     );
 
@@ -354,30 +673,35 @@ function RecipeBoxApp() {
       unsubRecipes();
       unsubNotebooks();
       unsubGroceries();
+      unsubShares();
     };
-  }, [authReady, uid]);
+  }, [authReady, uid, userEmailVerified]);
 
-  // Guest starter recipes (memoized so guests browse immediately)
-  const guestRecipes = useMemo(() => {
-    return buildGuestStarterRecipes().map((r) => ({
-      ...r,
-      isFavorite: guestFavs[r.id] !== undefined ? guestFavs[r.id] : r.isFavorite,
-    }));
-  }, [guestFavs]);
-
-  const activeRecipes = uid ? cloudRecipes : guestRecipes;
-  const activeGroceries = uid ? cloudGroceries : guestGroceries;
+  const activeRecipes = cloudEnabled ? cloudRecipes : guestRecipes;
+  const activeNotebooks = cloudEnabled ? cloudNotebooks : guestNotebooks;
+  const activeGroceries = cloudEnabled ? cloudGroceries : guestGroceries;
   const groceryUncheckedCount = activeGroceries.filter((g) => !g.checked).length;
+  const totalFavorites = activeRecipes.filter((r) => r.isFavorite).length;
+  const totalCookedCount = activeRecipes.reduce((sum, r) => sum + (r.timesCooked || 0), 0);
+
+  const sharedBySourceId = useMemo(() => {
+    const map: Record<string, SharedRecipe> = {};
+    cloudShares.forEach((s) => {
+      if (s.sourceRecipeId) {
+        map[s.sourceRecipeId] = s;
+      }
+    });
+    return map;
+  }, [cloudShares]);
 
   const notebookNameMap = useMemo(() => {
     const map: Record<string, string> = {};
-    notebooks.forEach((n) => {
+    activeNotebooks.forEach((n) => {
       map[n.id] = n.name;
     });
     return map;
-  }, [notebooks]);
+  }, [activeNotebooks]);
 
-  // Filtering + searching + sorting
   const visibleRecipes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = activeRecipes.filter((r) => {
@@ -385,20 +709,22 @@ function RecipeBoxApp() {
       if (selectedNotebookId && r.collectionId !== selectedNotebookId) return false;
       if (selectedCategory !== 'All' && r.category !== selectedCategory) return false;
       if (!q) return true;
-      const inTitle = r.title.toLowerCase().includes(q);
-      const inSub = r.subtitle.toLowerCase().includes(q);
-      const inCat = r.category.toLowerCase().includes(q);
-      const inIng = r.ingredients.some((i) => i.name.toLowerCase().includes(q));
-      return inTitle || inSub || inCat || inIng;
+      return (
+        r.title.toLowerCase().includes(q) ||
+        r.subtitle.toLowerCase().includes(q) ||
+        r.category.toLowerCase().includes(q) ||
+        r.source.toLowerCase().includes(q) ||
+        r.ingredients.some((i) => i.name.toLowerCase().includes(q))
+      );
     });
 
     const sorted = [...list];
     if (sortBy === 'quickest') {
-      sorted.sort(
-        (a, b) => a.prepMinutes + a.cookMinutes - (b.prepMinutes + b.cookMinutes)
-      );
+      sorted.sort((a, b) => a.prepMinutes + a.cookMinutes - (b.prepMinutes + b.cookMinutes));
     } else if (sortBy === 'title') {
       sorted.sort((a, b) => a.title.localeCompare(b.title));
+    } else if (sortBy === 'most-cooked') {
+      sorted.sort((a, b) => (b.timesCooked || 0) - (a.timesCooked || 0));
     } else {
       sorted.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
     }
@@ -410,33 +736,72 @@ function RecipeBoxApp() {
     [activeRecipes, selectedRecipeId]
   );
 
-  // ---------- Auth Handlers ----------
-  const handleSignIn = async () => {
-    setSigningIn(true);
+  // Clear stale recipe hash once the active recipe list has loaded
+  useEffect(() => {
+    if (!authReady || dataLoading || !selectedRecipeId) return;
+    if (cloudEnabled && !cloudRecipesLoaded) return;
+    if (!selectedRecipe) {
+      setSelectedRecipeId(null);
+    }
+  }, [authReady, dataLoading, cloudEnabled, cloudRecipesLoaded, selectedRecipeId, selectedRecipe]);
+
+  // ---------- Auth ----------
+  const openSignInModal = (mode: AuthMode = 'signin') => {
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  };
+
+  const handleResendVerification = async () => {
+    if (!auth.currentUser || resendingVerification) return;
+    setResendingVerification(true);
     try {
-      await signInWithPopup(auth, googleProvider);
-      showToast('Welcome back to your recipe box.');
+      await sendEmailVerification(auth.currentUser);
+      showToast('Verification email sent. Check your inbox and spam folder.');
     } catch (error) {
-      const msg = error instanceof Error ? error.message : '';
-      if (!msg.includes('popup-closed-by-user')) {
-        showToast('Sign-in was interrupted. Please try again.');
-      }
+      const mapped = getFriendlyAuthError(error);
+      showToast(mapped.message || 'Could not send verification email right now.');
     } finally {
-      setSigningIn(false);
+      setResendingVerification(false);
+    }
+  };
+
+  const handleCheckVerification = async () => {
+    if (!auth.currentUser || checkingVerification) return;
+    setCheckingVerification(true);
+    try {
+      await auth.currentUser.reload();
+      await auth.currentUser.getIdToken(true);
+      const refreshed = auth.currentUser;
+      const verified = Boolean(refreshed?.emailVerified);
+      setEmailVerifiedState(verified);
+      setUser(refreshed);
+      if (verified) {
+        showToast('Email verified — cloud sync is now active!');
+      } else {
+        showToast('Not verified yet. Click the link in your inbox, then try again.');
+      }
+    } catch {
+      showToast('Could not check verification status right now.');
+    } finally {
+      setCheckingVerification(false);
     }
   };
 
   const handleSignOut = async () => {
-    await signOut(auth);
-    setSelectedRecipeId(null);
-    setSelectedNotebookId(null);
-    setActiveTab('recipes');
-    showToast('Signed out. Showing starter recipes.');
+    try {
+      await signOut(auth);
+      setSelectedRecipeId(null);
+      setSelectedNotebookId(null);
+      setActiveTab('recipes');
+      showToast('Signed out. Showing your local recipe box.');
+    } catch {
+      showToast('Could not sign out right now. Please try again.');
+    }
   };
 
-  // ---------- Starter Seeding (Explicit One-Click User Action) ----------
+  // ---------- Seeding & Sync Local ----------
   const handleSeedStarters = async () => {
-    if (!uid || seedingStarters) return;
+    if (!uid || !cloudEnabled || seedingStarters) return;
     setSeedingStarters(true);
     const batch = writeBatch(db);
     try {
@@ -483,50 +848,155 @@ function RecipeBoxApp() {
       }
       await batch.commit();
       setProfile((prev) => (prev ? { ...prev, seededStarters: true } : prev));
-      showToast('Added 6 cafe starter recipes to your box.');
+      showToast('Added 6 cafe starter recipes to your cloud box.');
     } catch (error) {
-      if (isQuotaError(error)) {
-        showToast('Daily write limit reached. Try again tomorrow.');
-        return;
-      }
-      handleFirestoreError(error, OperationType.WRITE, `users/${uid}/recipes`);
+      reportCloudError(
+        error,
+        OperationType.WRITE,
+        `users/${uid}/recipes`,
+        'Could not add starter recipes right now.'
+      );
     } finally {
       setSeedingStarters(false);
     }
   };
 
-  // ---------- Recipe CRUD ----------
-  const handleOpenAddRecipe = () => {
-    if (!uid) {
-      showToast('Sign in with Google to save your own recipes across devices.');
-      handleSignIn();
+  const handleSyncLocalToCloud = async () => {
+    if (!uid || !cloudEnabled || syncingLocal) return;
+    const customLocalRecipes = guestRecipes.filter((r) => !r.id.startsWith('starter-'));
+    const localNotebooks = guestNotebooks.slice(0, 15);
+    const localGroceries = guestGroceries.slice(0, 40);
+    if (customLocalRecipes.length === 0 && localNotebooks.length === 0 && localGroceries.length === 0) {
       return;
     }
-    setEditingRecipe(null);
-    setPendingDraftFromStarter(null);
-    setEditorOpen(true);
+
+    setSyncingLocal(true);
+    const batch = writeBatch(db);
+    const notebookIdMap = new Map<string, string>();
+    try {
+      localNotebooks.forEach((nb) => {
+        const id = isValidIdString(nb.id) ? nb.id : makeDocId('nb');
+        notebookIdMap.set(nb.id, id);
+        batch.set(doc(db, 'users', uid, 'collections', id), {
+          ownerId: uid,
+          name: nb.name.slice(0, BLUEPRINT_LIMITS.collectionNameMax),
+          description: nb.description.slice(0, BLUEPRINT_LIMITS.collectionDescMax),
+          tone: nb.tone,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      const recipesToMove = customLocalRecipes.slice(0, 20);
+      recipesToMove.forEach((rec) => {
+        const id = isValidIdString(rec.id) ? rec.id : makeDocId('rec');
+        const mappedCollectionId =
+          rec.collectionId && notebookIdMap.has(rec.collectionId)
+            ? notebookIdMap.get(rec.collectionId) || ''
+            : '';
+        batch.set(doc(db, 'users', uid, 'recipes', id), {
+          ownerId: uid,
+          title: rec.title.slice(0, BLUEPRINT_LIMITS.titleMax),
+          subtitle: rec.subtitle.slice(0, BLUEPRINT_LIMITS.subtitleMax),
+          category: rec.category,
+          prepMinutes: rec.prepMinutes,
+          cookMinutes: rec.cookMinutes,
+          servings: rec.servings,
+          difficulty: rec.difficulty,
+          photoKey: rec.photoKey,
+          photoUrl: rec.photoUrl,
+          cardTone: rec.cardTone,
+          ingredients: rec.ingredients.slice(0, BLUEPRINT_LIMITS.ingredientsMax),
+          steps: rec.steps.slice(0, BLUEPRINT_LIMITS.stepsMax),
+          notes: rec.notes.slice(0, BLUEPRINT_LIMITS.notesMax),
+          source: rec.source.slice(0, BLUEPRINT_LIMITS.sourceMax),
+          collectionId: mappedCollectionId,
+          isFavorite: rec.isFavorite,
+          timesCooked: rec.timesCooked || 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      localGroceries.forEach((item) => {
+        const id = isValidIdString(item.id) ? item.id : makeDocId('gro');
+        batch.set(doc(db, 'users', uid, 'groceries', id), {
+          ownerId: uid,
+          label: item.label.slice(0, BLUEPRINT_LIMITS.groceryLabelMax),
+          recipeTitle: item.recipeTitle.slice(0, 100),
+          checked: Boolean(item.checked),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      await batch.commit();
+      if (recipesToMove.length > 0) {
+        const movedRecipeIds = new Set(recipesToMove.map((r) => r.id));
+        setGuestRecipes((prev) => prev.filter((r) => !movedRecipeIds.has(r.id)));
+      }
+      if (localNotebooks.length > 0) {
+        const movedNotebookIds = new Set(localNotebooks.map((n) => n.id));
+        setGuestNotebooks((prev) => prev.filter((n) => !movedNotebookIds.has(n.id)));
+      }
+      if (localGroceries.length > 0) {
+        const movedGroceryIds = new Set(localGroceries.map((g) => g.id));
+        setGuestGroceries((prev) => prev.filter((g) => !movedGroceryIds.has(g.id)));
+      }
+      const totalMoved = recipesToMove.length + localNotebooks.length + localGroceries.length;
+      showToast(`Moved ${totalMoved} local ${totalMoved === 1 ? 'item' : 'items'} to your cloud box.`);
+    } catch (error) {
+      reportCloudError(
+        error,
+        OperationType.WRITE,
+        `users/${uid}/recipes`,
+        'Could not move local items to cloud right now.'
+      );
+    } finally {
+      setSyncingLocal(false);
+    }
   };
 
-  const handleSaveCopyToBox = (recipe: Recipe) => {
-    if (!uid) {
-      handleSignIn();
-      return;
-    }
-    setSelectedRecipeId(null);
+  // ---------- Full Recipe CRUD (Cloud OR Local Persistence) ----------
+  const handleOpenAddRecipe = () => {
     setEditingRecipe(null);
-    setPendingDraftFromStarter(recipe);
     setEditorOpen(true);
   };
 
   const handleSaveRecipe = async (draft: RecipeDraft, existingId?: string) => {
-    if (!uid) return;
-    const isUpdate = Boolean(existingId && isValidIdString(existingId));
-    const recipeId = isUpdate ? existingId! : makeDocId('rec');
+    const now = Date.now();
+    const isUpdate = Boolean(existingId);
+
+    if (!cloudEnabled || !uid) {
+      if (isUpdate && existingId) {
+        setGuestRecipes((prev) =>
+          prev.map((r) =>
+            r.id === existingId ? { ...r, ...draft, updatedAt: now } : r
+          )
+        );
+        showToast(uid ? 'Changes saved locally (verify email to sync).' : 'Changes saved.');
+      } else {
+        const created: Recipe = {
+          id: makeDocId('rec'),
+          ownerId: 'local',
+          ...draft,
+          timesCooked: 0,
+          createdAt: now,
+          updatedAt: now,
+        };
+        setGuestRecipes((prev) => [created, ...prev]);
+        showToast(uid ? 'Saved locally — verify email to sync.' : 'Recipe saved to your box.');
+      }
+      return;
+    }
+
+    const validUpdate = Boolean(existingId && isValidIdString(existingId));
+    const recipeId = validUpdate ? existingId! : makeDocId('rec');
     const path = `users/${uid}/recipes/${recipeId}`;
     const ref = doc(db, 'users', uid, 'recipes', recipeId);
 
     try {
-      if (isUpdate) {
+      if (validUpdate) {
         await updateDoc(ref, {
           ...draft,
           updatedAt: serverTimestamp(),
@@ -540,51 +1010,240 @@ function RecipeBoxApp() {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        showToast('Saved to your recipe box.');
+        showToast('Saved to your cloud recipe box.');
       }
     } catch (error) {
-      if (isQuotaError(error)) {
-        showToast('Daily cloud limit reached.');
-        throw error;
-      }
-      handleFirestoreError(
+      reportCloudError(
         error,
-        isUpdate ? OperationType.UPDATE : OperationType.CREATE,
-        path
+        validUpdate ? OperationType.UPDATE : OperationType.CREATE,
+        path,
+        'Could not save this recipe right now.',
+        true
       );
     }
   };
 
   const handleDeleteRecipe = async (recipe: Recipe) => {
-    if (!uid) return;
+    if (!cloudEnabled || !uid) {
+      if (recipe.photoKey.startsWith('upload_')) {
+        await deleteUploadedPhoto(recipe.photoKey);
+      }
+      setGuestRecipes((prev) => prev.filter((r) => r.id !== recipe.id));
+      if (selectedRecipeId === recipe.id) setSelectedRecipeId(null);
+      showToast('Recipe removed.');
+      return;
+    }
     const path = `users/${uid}/recipes/${recipe.id}`;
     try {
-      await deleteDoc(doc(db, 'users', uid, 'recipes', recipe.id));
+      const existingShare = sharedBySourceId[recipe.id];
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'users', uid, 'recipes', recipe.id));
+      if (existingShare) {
+        batch.delete(doc(db, 'sharedRecipes', existingShare.shareId));
+      }
+      await batch.commit();
+      if (recipe.photoKey.startsWith('upload_')) {
+        await deleteUploadedPhoto(recipe.photoKey);
+      }
+      if (selectedRecipeId === recipe.id) setSelectedRecipeId(null);
       showToast('Recipe removed.');
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      reportCloudError(
+        error,
+        OperationType.DELETE,
+        path,
+        'Could not remove that recipe right now.',
+        true
+      );
     }
   };
 
+  // ---------- Profile & Recipe Sharing ----------
+  const handleSaveProfile = async (next: { displayName: string; unitSystem: UnitSystem }) => {
+    if (!uid || !cloudEnabled) return;
+    const cleanName = next.displayName.trim().slice(0, 80) || 'Home Cook';
+    const path = `users/${uid}/profile/info`;
+    try {
+      if (profile) {
+        await updateDoc(doc(db, 'users', uid, 'profile', 'info'), {
+          displayName: cleanName,
+          unitSystem: next.unitSystem,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(doc(db, 'users', uid, 'profile', 'info'), {
+          uid,
+          displayName: cleanName,
+          unitSystem: next.unitSystem,
+          seededStarters: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      if (auth.currentUser) {
+        await updateProfile(auth.currentUser, { displayName: cleanName }).catch(() => {
+          // Display name is already persisted in Firestore profile
+        });
+      }
+      setProfile((prev) => ({
+        uid,
+        displayName: cleanName,
+        unitSystem: next.unitSystem,
+        seededStarters: prev?.seededStarters ?? false,
+      }));
+      showToast('Profile saved.');
+    } catch (error) {
+      reportCloudError(
+        error,
+        OperationType.UPDATE,
+        path,
+        'Could not update your profile right now.',
+        true
+      );
+    }
+  };
+
+  const handleCreateOrUpdateShare = async (recipe: Recipe): Promise<string> => {
+    if (!uid || !cloudEnabled) {
+      throw new Error('Sign in and verify your email to create a cloud share link.');
+    }
+    const existing = sharedBySourceId[recipe.id];
+    const shareId = existing?.shareId || generateShareId();
+    const path = `sharedRecipes/${shareId}`;
+    const authorName = (profile?.displayName || user?.displayName || 'Home Cook')
+      .trim()
+      .slice(0, 80);
+
+    const payload = {
+      authorName,
+      title: recipe.title.slice(0, BLUEPRINT_LIMITS.titleMax),
+      subtitle: recipe.subtitle.slice(0, BLUEPRINT_LIMITS.subtitleMax),
+      category: recipe.category,
+      prepMinutes: recipe.prepMinutes,
+      cookMinutes: recipe.cookMinutes,
+      servings: recipe.servings,
+      difficulty: recipe.difficulty,
+      photoKey: sanitizePhotoKeyForSharing(recipe.photoKey),
+      photoUrl: recipe.photoUrl.slice(0, BLUEPRINT_LIMITS.photoUrlMax),
+      cardTone: recipe.cardTone,
+      ingredients: recipe.ingredients.slice(0, BLUEPRINT_LIMITS.ingredientsMax),
+      steps: recipe.steps.slice(0, BLUEPRINT_LIMITS.stepsMax),
+      notes: recipe.notes.slice(0, BLUEPRINT_LIMITS.notesMax),
+      source: recipe.source.slice(0, BLUEPRINT_LIMITS.sourceMax),
+      updatedAt: serverTimestamp(),
+    };
+
+    try {
+      if (existing) {
+        await updateDoc(doc(db, 'sharedRecipes', shareId), payload);
+        showToast('Shared recipe updated and link copied.');
+      } else {
+        await setDoc(doc(db, 'sharedRecipes', shareId), {
+          ownerId: uid,
+          sourceRecipeId: recipe.id,
+          ...payload,
+          createdAt: serverTimestamp(),
+        });
+        showToast('Shareable link created and copied.');
+      }
+      return shareId;
+    } catch (error) {
+      reportCloudError(
+        error,
+        existing ? OperationType.UPDATE : OperationType.CREATE,
+        path,
+        'Could not share this recipe right now.',
+        true
+      );
+      return shareId;
+    }
+  };
+
+  const handleRevokeShare = async (shareId: string) => {
+    if (!uid || !cloudEnabled || !isValidIdString(shareId)) return;
+    const path = `sharedRecipes/${shareId}`;
+    try {
+      await deleteDoc(doc(db, 'sharedRecipes', shareId));
+      showToast('Sharing stopped. The old link no longer works.');
+    } catch (error) {
+      reportCloudError(
+        error,
+        OperationType.DELETE,
+        path,
+        'Could not remove the shared link right now.',
+        true
+      );
+    }
+  };
+
+  const handleExitSharedView = () => {
+    setIncomingShareId(null);
+    setIncomingLocalSharePayload(null);
+    setViewedSharedRecipe(null);
+    setSharedNotFound(false);
+    setSelectedRecipeId(null);
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  };
+
+  const handleSaveSharedCopy = async (shared: SharedRecipe) => {
+    await handleSaveRecipe({
+      title: shared.title,
+      subtitle: shared.subtitle,
+      category: shared.category,
+      prepMinutes: shared.prepMinutes,
+      cookMinutes: shared.cookMinutes,
+      servings: shared.servings,
+      difficulty: shared.difficulty,
+      photoKey: sanitizePhotoKeyForSharing(shared.photoKey),
+      photoUrl: shared.photoUrl,
+      cardTone: shared.cardTone,
+      ingredients: shared.ingredients,
+      steps: shared.steps,
+      notes: shared.notes,
+      source: shared.source || (shared.authorName ? `Shared by ${shared.authorName}` : 'Shared recipe'),
+      collectionId: '',
+      isFavorite: false,
+    });
+  };
+
   const handleToggleFavorite = async (recipe: Recipe) => {
-    if (!uid) {
-      setGuestFavs((prev) => ({ ...prev, [recipe.id]: !recipe.isFavorite }));
+    const nextFav = !recipe.isFavorite;
+    if (!cloudEnabled || !uid) {
+      setGuestRecipes((prev) =>
+        prev.map((r) =>
+          r.id === recipe.id ? { ...r, isFavorite: nextFav, updatedAt: Date.now() } : r
+        )
+      );
+      showToast(nextFav ? 'Saved to favourites.' : 'Removed from favourites.');
       return;
     }
     const path = `users/${uid}/recipes/${recipe.id}`;
     try {
       await updateDoc(doc(db, 'users', uid, 'recipes', recipe.id), {
-        isFavorite: !recipe.isFavorite,
+        isFavorite: nextFav,
         updatedAt: serverTimestamp(),
       });
+      showToast(nextFav ? 'Saved to favourites.' : 'Removed from favourites.');
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      reportCloudError(
+        error,
+        OperationType.UPDATE,
+        path,
+        'Could not update favourite status right now.'
+      );
     }
   };
 
   const handleMarkCooked = async (recipe: Recipe) => {
-    if (!uid) {
-      showToast('Sign in to track how often you make each dish.');
+    if (!cloudEnabled || !uid) {
+      setGuestRecipes((prev) =>
+        prev.map((r) =>
+          r.id === recipe.id
+            ? { ...r, timesCooked: (r.timesCooked || 0) + 1, updatedAt: Date.now() }
+            : r
+        )
+      );
+      showToast('Lovely — added another tally to this recipe.');
       return;
     }
     const path = `users/${uid}/recipes/${recipe.id}`;
@@ -593,34 +1252,65 @@ function RecipeBoxApp() {
         timesCooked: increment(1),
         updatedAt: serverTimestamp(),
       });
-      showToast('Logged for today — hope it turned out delicious.');
+      showToast('Lovely — added another tally to this recipe.');
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      reportCloudError(
+        error,
+        OperationType.UPDATE,
+        path,
+        'Could not update cook count right now.'
+      );
     }
   };
 
   const handleAssignNotebook = async (recipe: Recipe, collectionId: string) => {
-    if (!uid) return;
+    if (!cloudEnabled || !uid) {
+      setGuestRecipes((prev) =>
+        prev.map((r) =>
+          r.id === recipe.id ? { ...r, collectionId, updatedAt: Date.now() } : r
+        )
+      );
+      showToast(collectionId ? 'Moved to shelf.' : 'Removed from shelf.');
+      return;
+    }
     const path = `users/${uid}/recipes/${recipe.id}`;
     try {
       await updateDoc(doc(db, 'users', uid, 'recipes', recipe.id), {
         collectionId,
         updatedAt: serverTimestamp(),
       });
-      showToast(collectionId ? 'Moved to notebook.' : 'Removed from notebook.');
+      showToast(collectionId ? 'Moved to shelf.' : 'Removed from shelf.');
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      reportCloudError(
+        error,
+        OperationType.UPDATE,
+        path,
+        'Could not move that recipe right now.'
+      );
     }
   };
 
-  // ---------- Notebook CRUD ----------
+  // ---------- Notebooks CRUD ----------
   const handleCreateNotebook = async (data: {
     name: string;
     description: string;
     tone: CardTone;
   }) => {
-    if (!uid) return;
     const id = makeDocId('nb');
+    if (!cloudEnabled || !uid) {
+      const created: RecipeCollection = {
+        id,
+        ownerId: 'local',
+        name: data.name,
+        description: data.description,
+        tone: data.tone,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      setGuestNotebooks((prev) => [created, ...prev]);
+      showToast('Shelf created.');
+      return;
+    }
     const path = `users/${uid}/collections/${id}`;
     try {
       await setDoc(doc(db, 'users', uid, 'collections', id), {
@@ -631,21 +1321,50 @@ function RecipeBoxApp() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      showToast('Notebook created.');
+      showToast('Shelf created.');
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
+      reportCloudError(
+        error,
+        OperationType.CREATE,
+        path,
+        'Could not create that shelf right now.',
+        true
+      );
     }
   };
 
   const handleDeleteNotebook = async (notebook: RecipeCollection) => {
-    if (!uid) return;
+    if (!cloudEnabled || !uid) {
+      setGuestNotebooks((prev) => prev.filter((n) => n.id !== notebook.id));
+      setGuestRecipes((prev) =>
+        prev.map((r) => (r.collectionId === notebook.id ? { ...r, collectionId: '' } : r))
+      );
+      if (selectedNotebookId === notebook.id) setSelectedNotebookId(null);
+      showToast('Shelf removed.');
+      return;
+    }
     const path = `users/${uid}/collections/${notebook.id}`;
     try {
-      await deleteDoc(doc(db, 'users', uid, 'collections', notebook.id));
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'users', uid, 'collections', notebook.id));
+      cloudRecipes
+        .filter((r) => r.collectionId === notebook.id)
+        .forEach((r) => {
+          batch.update(doc(db, 'users', uid, 'recipes', r.id), {
+            collectionId: '',
+            updatedAt: serverTimestamp(),
+          });
+        });
+      await batch.commit();
       if (selectedNotebookId === notebook.id) setSelectedNotebookId(null);
-      showToast('Notebook removed.');
+      showToast('Shelf removed.');
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      reportCloudError(
+        error,
+        OperationType.DELETE,
+        path,
+        'Could not remove that shelf right now.'
+      );
     }
   };
 
@@ -653,10 +1372,10 @@ function RecipeBoxApp() {
   const handleAddGroceryItem = async (label: string, recipeTitle = '') => {
     const cleanLabel = label.trim().slice(0, BLUEPRINT_LIMITS.groceryLabelMax);
     if (!cleanLabel) return;
-    if (!uid) {
+    if (!cloudEnabled || !uid) {
       const next: GroceryItem = {
         id: makeDocId('gro'),
-        ownerId: 'guest',
+        ownerId: 'local',
         label: cleanLabel,
         recipeTitle: recipeTitle.slice(0, 100),
         checked: false,
@@ -664,6 +1383,7 @@ function RecipeBoxApp() {
         updatedAt: Date.now(),
       };
       setGuestGroceries((prev) => [next, ...prev]);
+      showToast('Added to market list.');
       return;
     }
 
@@ -678,35 +1398,56 @@ function RecipeBoxApp() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      showToast('Added to market list.');
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
+      reportCloudError(
+        error,
+        OperationType.CREATE,
+        path,
+        'Could not add that item right now.',
+        true
+      );
     }
   };
 
-  const handleAddIngredientsToGroceries = async (items: string[], recipeTitle: string) => {
-    if (!uid) {
+  const handleAddIngredientsToGroceries = async (items: string[], recipeTitle: string): Promise<number> => {
+    const existingLabels = new Set(
+      activeGroceries
+        .filter((g) => !g.checked)
+        .map((g) => g.label.trim().toLowerCase())
+    );
+    const uniqueItems = items
+      .map((l) => l.trim().slice(0, BLUEPRINT_LIMITS.groceryLabelMax))
+      .filter((l) => l.length > 0 && !existingLabels.has(l.toLowerCase()))
+      .slice(0, 40);
+
+    if (uniqueItems.length === 0) {
+      showToast('Those ingredients are already on your market list.');
+      return 0;
+    }
+
+    if (!cloudEnabled || !uid) {
       const now = Date.now();
-      const created: GroceryItem[] = items.slice(0, 40).map((label, idx) => ({
+      const created: GroceryItem[] = uniqueItems.map((label, idx) => ({
         id: makeDocId(`gro${idx}`),
-        ownerId: 'guest',
-        label: label.slice(0, BLUEPRINT_LIMITS.groceryLabelMax),
+        ownerId: 'local',
+        label,
         recipeTitle: recipeTitle.slice(0, 100),
         checked: false,
         createdAt: now - idx,
         updatedAt: now - idx,
       }));
       setGuestGroceries((prev) => [...created, ...prev]);
-      showToast(`Added ${created.length} items to your basket.`);
-      return;
+      showToast(`Added ${created.length} ${created.length === 1 ? 'item' : 'items'} to your market list.`);
+      return created.length;
     }
 
     const batch = writeBatch(db);
-    items.slice(0, 40).forEach((label) => {
+    uniqueItems.forEach((label) => {
       const id = makeDocId('gro');
-      const ref = doc(db, 'users', uid, 'groceries', id);
-      batch.set(ref, {
+      batch.set(doc(db, 'users', uid, 'groceries', id), {
         ownerId: uid,
-        label: label.slice(0, BLUEPRINT_LIMITS.groceryLabelMax),
+        label,
         recipeTitle: recipeTitle.slice(0, 100),
         checked: false,
         createdAt: serverTimestamp(),
@@ -715,14 +1456,22 @@ function RecipeBoxApp() {
     });
     try {
       await batch.commit();
-      showToast(`Added ${items.length} items to your grocery list.`);
+      showToast(`Added ${uniqueItems.length} ${uniqueItems.length === 1 ? 'item' : 'items'} to your market list.`);
+      return uniqueItems.length;
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `users/${uid}/groceries`);
+      reportCloudError(
+        error,
+        OperationType.WRITE,
+        `users/${uid}/groceries`,
+        'Could not update your market list right now.',
+        true
+      );
+      return 0;
     }
   };
 
   const handleToggleGroceryItem = async (item: GroceryItem) => {
-    if (!uid) {
+    if (!cloudEnabled || !uid) {
       setGuestGroceries((prev) =>
         prev.map((g) => (g.id === item.id ? { ...g, checked: !g.checked } : g))
       );
@@ -735,12 +1484,17 @@ function RecipeBoxApp() {
         updatedAt: serverTimestamp(),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
+      reportCloudError(
+        error,
+        OperationType.UPDATE,
+        path,
+        'Could not update that item right now.'
+      );
     }
   };
 
   const handleDeleteGroceryItem = async (item: GroceryItem) => {
-    if (!uid) {
+    if (!cloudEnabled || !uid) {
       setGuestGroceries((prev) => prev.filter((g) => g.id !== item.id));
       return;
     }
@@ -748,62 +1502,76 @@ function RecipeBoxApp() {
     try {
       await deleteDoc(doc(db, 'users', uid, 'groceries', item.id));
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      reportCloudError(
+        error,
+        OperationType.DELETE,
+        path,
+        'Could not remove that item right now.'
+      );
     }
   };
 
   const handleClearCheckedGroceries = async () => {
     const checked = activeGroceries.filter((g) => g.checked);
     if (checked.length === 0) return;
-    if (!uid) {
+    if (!cloudEnabled || !uid) {
       setGuestGroceries((prev) => prev.filter((g) => !g.checked));
+      showToast('Cleared checked items.');
       return;
     }
     const batch = writeBatch(db);
-    checked.forEach((item) => {
-      batch.delete(doc(db, 'users', uid, 'groceries', item.id));
-    });
+    checked.forEach((item) => batch.delete(doc(db, 'users', uid, 'groceries', item.id)));
     try {
       await batch.commit();
       showToast('Cleared checked items.');
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `users/${uid}/groceries`);
+      reportCloudError(
+        error,
+        OperationType.DELETE,
+        `users/${uid}/groceries`,
+        'Could not clear checked items right now.'
+      );
     }
   };
 
   const handleSelectTab = (tab: ActiveTab) => {
+    if (incomingShareId || incomingLocalSharePayload) {
+      handleExitSharedView();
+    }
+    setSelectedRecipeId(null);
     setActiveTab(tab);
     if (tab !== 'recipes') {
       setSelectedNotebookId(null);
     }
   };
 
-  const activeNotebookName = selectedNotebookId ? notebookNameMap[selectedNotebookId] : null;
-  const totalFavorites = activeRecipes.filter((r) => r.isFavorite).length;
-  const hour = new Date().getHours();
-  const timeGreeting =
-    hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Cozy evening';
-  const cookFirstName = profile?.displayName || user?.displayName?.split(' ')[0] || 'friend';
-
-  const handleMoodShortcut = (mood: 'quick' | 'bake' | 'sweet') => {
+  const handleMoodShortcut = (mood: 'quick' | 'breakfast' | 'desserts') => {
     setSelectedNotebookId(null);
+    setSelectedRecipeId(null);
     setActiveTab('recipes');
     setSearchQuery('');
     if (mood === 'quick') {
       setSelectedCategory('All');
       setSortBy('quickest');
-    } else if (mood === 'bake') {
-      setSelectedCategory('Baking');
+    } else if (mood === 'breakfast') {
+      setSelectedCategory('Breakfast');
       setSortBy('newest');
     } else {
-      setSelectedCategory('Sweet');
+      setSelectedCategory('Desserts');
       setSortBy('newest');
     }
-    const grid = document.getElementById('recipe-shelf');
-    if (grid) {
-      grid.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    document.getElementById('recipe-shelf')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+
+  const activeNotebookName = selectedNotebookId ? notebookNameMap[selectedNotebookId] : null;
+  const hour = new Date().getHours();
+  const timeGreeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Cozy evening';
+  const cookFirstName = profile?.displayName || user?.displayName?.split(' ')[0] || 'friend';
+  const pendingLocalCount = cloudEnabled
+    ? guestRecipes.filter((r) => !r.id.startsWith('starter-')).length +
+      guestNotebooks.length +
+      guestGroceries.length
+    : 0;
 
   return (
     <div className="min-h-screen flex flex-col bg-cream text-espresso">
@@ -812,351 +1580,509 @@ function RecipeBoxApp() {
         onSelectTab={handleSelectTab}
         onAddRecipe={handleOpenAddRecipe}
         groceryUncheckedCount={groceryUncheckedCount}
+        favoritesCount={totalFavorites}
       />
 
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-7 pb-24 md:pb-16 space-y-8">
-        {/* Account & Sync Ribbon (warm, quiet, human) */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-walnut-line/75 text-xs sm:text-[13px]">
+        {/* Warm Greeting & Sync Ribbon */}
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-walnut-line/75 text-xs sm:text-[13px]">
           <div className="text-umber flex items-center gap-2 min-w-0">
-            {uid ? (
+            {cloudEnabled ? (
               <span className="truncate">
                 <span className="font-display-soft text-sm text-espresso">{timeGreeting}, {cookFirstName}.</span>
-                <span className="hidden sm:inline text-muted"> · Your recipes stay safe across phone &amp; laptop.</span>
+                <span className="hidden sm:inline text-muted">
+                  {' '}· Cloud sync active{user?.email ? ` (${user.email})` : ''}
+                </span>
+              </span>
+            ) : uid ? (
+              <span className="truncate">
+                <span className="font-display-soft text-sm text-espresso">{timeGreeting}, {cookFirstName}.</span>
+                <span className="text-umber"> Verify your email below to unlock cloud sync.</span>
               </span>
             ) : (
               <span className="truncate">
                 <span className="font-display-soft text-sm text-espresso">{timeGreeting}.</span>
-                <span className="text-umber"> Pull up a chair—sign in whenever you’d like to save your own cards.</span>
+                <span className="text-umber"> All changes stay saved in this browser—sign in to sync everywhere.</span>
               </span>
             )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {uid ? (
+            {cloudEnabled && pendingLocalCount > 0 && (
               <button
                 type="button"
-                onClick={handleSignOut}
-                className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-lg text-umber hover:text-espresso hover:bg-oat transition-colors cursor-pointer whitespace-nowrap"
+                disabled={syncingLocal}
+                onClick={handleSyncLocalToCloud}
+                className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-lg bg-roast-soft text-roast font-medium hover:bg-beige transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
               >
-                <LogOut className="w-3.5 h-3.5" />
-                Sign out
+                <CloudUpload className="w-3.5 h-3.5" />
+                {syncingLocal ? 'Syncing...' : `Move ${pendingLocalCount} local`}
               </button>
+            )}
+
+            {uid ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setProfileModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-lg bg-milk border border-walnut-line text-espresso font-medium hover:bg-oat transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <UserIcon className="w-3.5 h-3.5 text-roast" />
+                  Profile
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-lg text-umber hover:text-espresso hover:bg-oat transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Sign out
+                </button>
+              </>
             ) : (
               <button
                 type="button"
-                disabled={signingIn}
-                onClick={handleSignIn}
-                className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-lg bg-milk border border-walnut-line text-espresso font-medium hover:bg-oat transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                onClick={() => openSignInModal('signin')}
+                className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-lg bg-milk border border-walnut-line text-espresso font-medium hover:bg-oat transition-colors cursor-pointer whitespace-nowrap"
               >
                 <LogIn className="w-3.5 h-3.5 text-roast" />
-                {signingIn ? 'Signing in...' : 'Sign in with Google'}
+                Sign in to sync
               </button>
             )}
           </div>
         </div>
 
-        {/* ---------- RECIPES / FAVORITES VIEW ---------- */}
-        {(activeTab === 'recipes' || activeTab === 'favorites') && (
+        {/* Email Verification Notice for Newly Signed-Up Email/Password Accounts */}
+        {uid && !userEmailVerified && (
+          <div
+            role="status"
+            className="no-print p-4 rounded-2xl bg-roast-soft/75 border border-roast/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-[13px]"
+          >
+            <div className="flex items-start gap-2.5 text-espresso">
+              <MailWarning className="w-4 h-4 text-roast shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                Check <strong>{user?.email || 'your inbox'}</strong> and click the verification link to turn on private cloud sync. Anything you add right now stays safely saved in this browser.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={resendingVerification}
+                onClick={handleResendVerification}
+                className="min-h-[36px] px-3 rounded-xl bg-milk border border-walnut-line text-espresso font-medium hover:bg-oat transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                {resendingVerification ? 'Sending...' : 'Resend email'}
+              </button>
+              <button
+                type="button"
+                disabled={checkingVerification}
+                onClick={handleCheckVerification}
+                className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-xl bg-espresso-btn hover:bg-espresso-hover text-milk font-medium transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${checkingVerification ? 'animate-spin' : ''}`} />
+                {checkingVerification ? 'Checking...' : "I've verified"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Cloud Connection Notice (non-blocking) */}
+        {cloudEnabled && cloudSyncError && (
+          <div
+            role="alert"
+            className="no-print px-4 py-3 rounded-xl bg-[#F8E9E6] border border-[#EBCBC5] text-[#7A241C] text-xs sm:text-[13px]"
+          >
+            {cloudSyncError}
+          </div>
+        )}
+
+        {/* ---------- SHARED RECIPE VIEW ---------- */}
+        {incomingShareId || incomingLocalSharePayload ? (
+          sharedLoading ? (
+            <div className="py-20 px-6 rounded-3xl bg-milk border border-walnut-line text-center text-sm text-umber animate-pulse">
+              Opening shared recipe card...
+            </div>
+          ) : viewedSharedRecipe ? (
+            <SharedRecipeView
+              recipe={viewedSharedRecipe}
+              shareUrl={
+                incomingShareId
+                  ? buildCloudShareUrl(incomingShareId)
+                  : `${window.location.origin}${window.location.pathname}#shared=${incomingLocalSharePayload}`
+              }
+              onBack={handleExitSharedView}
+              onSaveCopy={handleSaveSharedCopy}
+              onAddIngredientsToGroceries={handleAddIngredientsToGroceries}
+            />
+          ) : sharedNotFound ? (
+            <div className="py-16 px-6 rounded-3xl bg-milk border border-walnut-line text-center space-y-4 animate-fade-up">
+              <h1 className="font-display text-2xl font-semibold text-espresso">
+                This shared recipe link is no longer available
+              </h1>
+              <p className="text-sm text-umber max-w-md mx-auto">
+                The link may have expired, been mistyped, or stopped being shared by its author.
+              </p>
+              <button
+                type="button"
+                onClick={handleExitSharedView}
+                className="inline-flex items-center gap-2 min-h-[44px] px-5 rounded-xl bg-espresso-btn hover:bg-espresso-hover text-milk text-sm font-medium cursor-pointer"
+              >
+                Browse Cupboard &amp; Crumb
+              </button>
+            </div>
+          ) : null
+        ) : /* ---------- DETAILED RECIPE PAGE ---------- */
+        selectedRecipe ? (
+          <RecipeDetailView
+            recipe={selectedRecipe}
+            notebooks={activeNotebooks}
+            isShared={Boolean(sharedBySourceId[selectedRecipe.id])}
+            onBack={() => setSelectedRecipeId(null)}
+            onEdit={(r) => {
+              setEditingRecipe(r);
+              setEditorOpen(true);
+            }}
+            onShare={(r) => setShareModalRecipe(r)}
+            onDelete={handleDeleteRecipe}
+            onToggleFavorite={handleToggleFavorite}
+            onMarkCooked={handleMarkCooked}
+            onAssignNotebook={handleAssignNotebook}
+            onAddIngredientsToGroceries={handleAddIngredientsToGroceries}
+          />
+        ) : (
           <>
-            {/* Warm Editorial Hero */}
-            {activeTab === 'recipes' && !selectedNotebookId && (
-              <section className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-stretch pt-1">
-                <div className="lg:col-span-6 flex flex-col justify-center py-2 lg:py-4">
-                  <div className="font-display-soft text-sm sm:text-[15px] text-roast mb-2.5">
-                    From the kitchen counter
-                  </div>
-                  <h1 className="font-display text-3xl sm:text-4xl lg:text-[46px] font-semibold leading-[1.1] tracking-tight text-espresso text-balance mb-4">
-                    Keep the recipes people always ask you for.
-                  </h1>
-                  <p className="text-[15px] sm:text-base text-umber leading-relaxed max-w-lg mb-6">
-                    Whether it’s a scribbled card from a friend, a Sunday loaf, or a quick bowl of pasta—tuck it here, scale it for tonight’s table, and cook calmly without losing your place.
-                  </p>
+            {/* ---------- RECIPES / FAVOURITES VIEW ---------- */}
+            {(activeTab === 'recipes' || activeTab === 'favorites') && (
+              <>
+                {activeTab === 'recipes' && !selectedNotebookId && (
+                  <>
+                    {/* Warm Editorial Hero Split */}
+                    <section className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-stretch pt-1 animate-fade-up">
+                      <div className="lg:col-span-6 flex flex-col justify-center py-2 lg:py-4">
+                        <div className="font-display-soft text-sm sm:text-[15px] text-roast mb-2.5">
+                          From the kitchen counter
+                        </div>
+                        <h1 className="font-display text-3xl sm:text-4xl lg:text-[46px] font-semibold leading-[1.1] tracking-tight text-espresso text-balance mb-4">
+                          Keep the recipes people always ask you for.
+                        </h1>
+                        <p className="text-[15px] sm:text-base text-umber leading-relaxed max-w-lg mb-6">
+                          Organize breakfasts, lunches, dinners, snacks, and desserts in one cozy cafe-inspired kitchen box—with photo uploads, scaling, timers, and market lists.
+                        </p>
 
-                  <div className="flex flex-wrap items-center gap-3 mb-6">
-                    <button
-                      type="button"
-                      onClick={handleOpenAddRecipe}
-                      className="inline-flex items-center gap-2 min-h-[46px] px-5 rounded-xl bg-espresso-btn hover:bg-espresso-hover text-milk text-sm font-medium transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <Plus className="w-4 h-4" />
-                      {uid ? 'Write a recipe' : 'Start your recipe box'}
-                    </button>
+                        <div className="flex flex-wrap items-center gap-3 mb-6">
+                          <button
+                            type="button"
+                            onClick={handleOpenAddRecipe}
+                            className="inline-flex items-center gap-2 min-h-[46px] px-5 rounded-xl bg-espresso-btn hover:bg-espresso-hover text-milk text-sm font-medium transition-colors whitespace-nowrap cursor-pointer"
+                          >
+                            <Plus className="w-4 h-4" />
+                            Write a recipe
+                          </button>
 
-                    {uid && cloudRecipes.length === 0 && (
+                          {cloudEnabled && cloudRecipes.length === 0 && (
+                            <button
+                              type="button"
+                              disabled={seedingStarters}
+                              onClick={handleSeedStarters}
+                              className="inline-flex items-center gap-2 min-h-[46px] px-5 rounded-xl bg-oat hover:bg-beige text-espresso text-sm font-medium transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                            >
+                              <BookOpen className="w-4 h-4 text-roast" />
+                              {seedingStarters ? 'Adding...' : 'Add 6 cafe starters'}
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="pt-4 border-t border-walnut-line/70 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs sm:text-[13px]">
+                          <span className="text-muted">In the mood for</span>
+                          <button
+                            type="button"
+                            onClick={() => handleMoodShortcut('quick')}
+                            className="font-medium text-espresso underline decoration-walnut-line underline-offset-4 hover:decoration-roast hover:text-roast transition-colors cursor-pointer"
+                          >
+                            Something quick
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMoodShortcut('breakfast')}
+                            className="font-medium text-espresso underline decoration-walnut-line underline-offset-4 hover:decoration-roast hover:text-roast transition-colors cursor-pointer"
+                          >
+                            Warm breakfast
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMoodShortcut('desserts')}
+                            className="font-medium text-espresso underline decoration-walnut-line underline-offset-4 hover:decoration-roast hover:text-roast transition-colors cursor-pointer"
+                          >
+                            Sweet dessert
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="lg:col-span-6 p-2.5 bg-milk border border-walnut-line rounded-[26px] shadow-[0_18px_40px_-24px_rgba(42,30,22,0.24)] flex">
+                        <div className="relative w-full min-h-[240px] sm:min-h-[300px] lg:min-h-[360px] rounded-[18px] overflow-hidden bg-oat">
+                          <img
+                            src={HERO_IMAGE_PATH}
+                            alt="Warm sunlit wooden cafe table with sourdough toast, oat latte, figs, and a handwritten recipe card"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      </div>
+                    </section>
+
+                    {/* Home Dashboard Statistics & Category Balance Bar */}
+                    <DashboardStats
+                      recipes={activeRecipes}
+                      selectedCategory={selectedCategory}
+                      onSelectCategory={(cat) => {
+                        setSelectedCategory(cat);
+                        if (cat !== 'All') {
+                          document.getElementById('recipe-shelf')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }
+                      }}
+                      onOpenFavorites={() => setActiveTab('favorites')}
+                    />
+                  </>
+                )}
+
+                {/* Favourites / Shelf Sub-Header */}
+                {(activeTab === 'favorites' || activeNotebookName) && (
+                  <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-walnut-line animate-fade-up">
+                    <div>
+                      <h1 className="font-display text-3xl sm:text-4xl font-semibold text-espresso tracking-tight">
+                        {activeTab === 'favorites' ? 'Saved Favourites' : activeNotebookName}
+                      </h1>
+                      <p className="text-sm text-umber mt-1 tabular-nums">
+                        {visibleRecipes.length} {visibleRecipes.length === 1 ? 'recipe' : 'recipes'}
+                      </p>
+                    </div>
+                    {activeNotebookName && (
                       <button
                         type="button"
-                        disabled={seedingStarters}
-                        onClick={handleSeedStarters}
-                        className="inline-flex items-center gap-2 min-h-[46px] px-5 rounded-xl bg-oat hover:bg-walnut-line/80 text-espresso text-sm font-medium transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                        onClick={() => setSelectedNotebookId(null)}
+                        className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-oat hover:bg-beige text-espresso text-xs font-medium cursor-pointer"
                       >
-                        <BookOpen className="w-4 h-4 text-roast" />
-                        {seedingStarters ? 'Adding...' : 'Add 6 cafe starters'}
+                        <X className="w-3.5 h-3.5" />
+                        Show all recipes
                       </button>
                     )}
-
-                    <span className="text-xs text-muted tabular-nums ml-1">
-                      {activeRecipes.length} {activeRecipes.length === 1 ? 'dish' : 'dishes'} · {totalFavorites} {totalFavorites === 1 ? 'favorite' : 'favorites'}
-                    </span>
                   </div>
-
-                  {/* Working Mood Shortcuts */}
-                  <div className="pt-4 border-t border-walnut-line/70 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs sm:text-[13px]">
-                    <span className="text-muted">In the mood for</span>
-                    <button
-                      type="button"
-                      onClick={() => handleMoodShortcut('quick')}
-                      className="font-medium text-espresso underline decoration-walnut-line underline-offset-4 hover:decoration-roast hover:text-roast transition-colors cursor-pointer"
-                    >
-                      Something quick
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleMoodShortcut('bake')}
-                      className="font-medium text-espresso underline decoration-walnut-line underline-offset-4 hover:decoration-roast hover:text-roast transition-colors cursor-pointer"
-                    >
-                      A slow bake
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleMoodShortcut('sweet')}
-                      className="font-medium text-espresso underline decoration-walnut-line underline-offset-4 hover:decoration-roast hover:text-roast transition-colors cursor-pointer"
-                    >
-                      Sweet with coffee
-                    </button>
-                  </div>
-                </div>
-
-                {/* Sunlit Printed Photo Frame */}
-                <div className="lg:col-span-6 p-2.5 bg-milk border border-walnut-line rounded-[26px] shadow-[0_18px_40px_-24px_rgba(36,28,22,0.24)] flex">
-                  <div className="relative w-full min-h-[240px] sm:min-h-[300px] lg:min-h-[360px] rounded-[18px] overflow-hidden bg-oat">
-                    <img
-                      src={HERO_IMAGE_PATH}
-                      alt="Warm sunlit wooden cafe table with sourdough toast, oat latte, figs, and a handwritten recipe card"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {/* Favorites or Notebook Header */}
-            {(activeTab === 'favorites' || activeNotebookName) && (
-              <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-walnut-line">
-                <div>
-                  <h1 className="font-display text-3xl sm:text-4xl font-semibold text-espresso tracking-tight">
-                    {activeTab === 'favorites' ? 'Saved Favorites' : activeNotebookName}
-                  </h1>
-                  <p className="text-sm text-umber mt-1 tabular-nums">
-                    {visibleRecipes.length} {visibleRecipes.length === 1 ? 'recipe' : 'recipes'}
-                  </p>
-                </div>
-                {activeNotebookName && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedNotebookId(null)}
-                    className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-oat text-espresso text-xs font-medium cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    Show all recipes
-                  </button>
                 )}
-              </div>
-            )}
 
-            {/* Workspace Toolbar: Search, Category Filters, Sort */}
-            <section id="recipe-shelf" className="space-y-4 scroll-mt-20">
-              <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
-                <div className="relative flex-1 max-w-md">
-                  <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="search"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Find a dish or ingredient..."
-                    aria-label="Find a dish or ingredient"
-                    className="w-full min-h-[44px] pl-10 pr-9 rounded-xl bg-milk border border-walnut-line text-sm text-espresso placeholder:text-muted"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery('')}
-                      aria-label="Clear search"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-muted hover:text-espresso cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
+                {/* Search, Sort & Category Filter Toolbar */}
+                <section id="recipe-shelf" className="space-y-4 scroll-mt-20">
+                  <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+                    <div className="relative flex-1 max-w-md">
+                      <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="search"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Search by recipe name or ingredient..."
+                        aria-label="Search by recipe name or ingredient"
+                        className="w-full min-h-[44px] pl-10 pr-9 rounded-xl bg-milk border border-walnut-line text-sm text-espresso placeholder:text-muted"
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          aria-label="Clear search"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-muted hover:text-espresso cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
 
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <label htmlFor="sort-recipes" className="text-xs text-muted whitespace-nowrap">
-                    Show
-                  </label>
-                  <select
-                    id="sort-recipes"
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as SortOption)}
-                    className="min-h-[42px] px-3 rounded-xl bg-milk border border-walnut-line text-sm text-espresso cursor-pointer"
-                  >
-                    <option value="newest">Newest first</option>
-                    <option value="quickest">Quickest first</option>
-                    <option value="title">A to Z</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Interactive Category Filter Strip */}
-              <div
-                className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1"
-                role="tablist"
-                aria-label="Filter by category"
-              >
-                {(['All', ...RECIPE_CATEGORIES] as const).map((cat) => {
-                  const isActive = selectedCategory === cat;
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      onClick={() => setSelectedCategory(cat)}
-                      className={`min-h-[38px] px-3.5 rounded-xl text-xs sm:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                        isActive
-                          ? 'bg-espresso-btn text-milk'
-                          : 'bg-oat/80 text-umber hover:bg-walnut-line/70 hover:text-espresso'
-                      }`}
-                    >
-                      {cat}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Recipe Card Grid */}
-            {dataLoading && uid ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                {[1, 2, 3].map((n) => (
-                  <div
-                    key={n}
-                    className="bg-milk border border-walnut-line rounded-2xl overflow-hidden animate-pulse"
-                  >
-                    <div className="aspect-[4/3] bg-oat" />
-                    <div className="p-5 space-y-3">
-                      <div className="h-3 w-24 bg-oat rounded" />
-                      <div className="h-5 w-3/4 bg-oat rounded" />
-                      <div className="h-3 w-full bg-oat rounded" />
+                    <div className="flex items-center justify-between md:justify-end gap-3 shrink-0">
+                      {(searchQuery || selectedCategory !== 'All') && (
+                        <span className="text-xs text-muted tabular-nums">
+                          {visibleRecipes.length} {visibleRecipes.length === 1 ? 'match' : 'matches'}
+                        </span>
+                      )}
+                      <div className="flex items-center gap-2">
+                        <label htmlFor="sort-recipes" className="text-xs text-muted whitespace-nowrap">
+                          Show
+                        </label>
+                        <select
+                          id="sort-recipes"
+                          value={sortBy}
+                          onChange={(e) => setSortBy(e.target.value as SortOption)}
+                          className="min-h-[42px] px-3 rounded-xl bg-milk border border-walnut-line text-sm text-espresso cursor-pointer"
+                        >
+                          <option value="newest">Newest first</option>
+                          <option value="quickest">Quickest first</option>
+                          <option value="most-cooked">Most cooked</option>
+                          <option value="title">A to Z</option>
+                        </select>
+                      </div>
                     </div>
                   </div>
-                ))}
-              </div>
-            ) : visibleRecipes.length === 0 ? (
-              <div className="py-16 px-6 rounded-2xl bg-milk border border-walnut-line text-center space-y-4">
-                <div className="mx-auto w-12 h-12 rounded-2xl bg-oat flex items-center justify-center text-muted">
-                  {activeTab === 'favorites' ? (
-                    <Heart className="w-5 h-5" />
-                  ) : (
-                    <UtensilsCrossed className="w-5 h-5" />
-                  )}
-                </div>
 
-                <div>
-                  <h2 className="font-display text-xl font-semibold text-espresso mb-1.5">
-                    {activeRecipes.length === 0 && uid
-                      ? 'Your recipe box is empty'
-                      : activeTab === 'favorites' && totalFavorites === 0
-                        ? 'No favorites saved yet'
-                        : 'No matching recipes'}
-                  </h2>
-                  <p className="text-sm text-umber max-w-md mx-auto">
-                    {activeRecipes.length === 0 && uid
-                      ? 'Write your first recipe from scratch, or add our 6 cozy cafe starter recipes to begin.'
-                      : activeTab === 'favorites' && totalFavorites === 0
-                        ? 'Tap the heart on any dish you love to keep it close at hand.'
-                        : 'Try clearing your search or choosing another category.'}
-                  </p>
-                </div>
+                  {/* Interactive Category Filter Strip: All, Breakfast, Lunch, Dinner, Snacks, Desserts */}
+                  <div
+                    className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1"
+                    role="tablist"
+                    aria-label="Filter by category"
+                  >
+                    {(['All', ...RECIPE_CATEGORIES] as const).map((cat) => {
+                      const isActive = selectedCategory === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          onClick={() => setSelectedCategory(cat)}
+                          className={`min-h-[38px] px-4 rounded-xl text-xs sm:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                            isActive
+                              ? 'bg-espresso-btn text-milk shadow-sm'
+                              : 'bg-oat/85 text-umber hover:bg-beige hover:text-espresso'
+                          }`}
+                        >
+                          {cat}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
 
-                <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                  {activeRecipes.length === 0 && uid ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={handleOpenAddRecipe}
-                        className="inline-flex items-center gap-2 min-h-[44px] px-5 rounded-xl bg-espresso-btn text-milk text-sm font-medium cursor-pointer"
+                {/* Recipe Photo Card Grid */}
+                {dataLoading && cloudEnabled ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {[1, 2, 3].map((n) => (
+                      <div
+                        key={n}
+                        className="bg-milk border border-walnut-line rounded-[22px] p-2.5 overflow-hidden animate-pulse"
                       >
-                        <Plus className="w-4 h-4" />
-                        Add your first recipe
-                      </button>
-                      <button
-                        type="button"
-                        disabled={seedingStarters}
-                        onClick={handleSeedStarters}
-                        className="inline-flex items-center gap-2 min-h-[44px] px-5 rounded-xl bg-oat hover:bg-walnut-line/80 text-espresso text-sm font-medium cursor-pointer"
-                      >
-                        <BookOpen className="w-4 h-4 text-roast" />
-                        {seedingStarters ? 'Adding...' : 'Add 6 cafe starters'}
-                      </button>
-                    </>
-                  ) : (
-                    (searchQuery || selectedCategory !== 'All') && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSearchQuery('');
-                          setSelectedCategory('All');
+                        <div className="aspect-[4/3] bg-oat rounded-[14px]" />
+                        <div className="p-3.5 space-y-3">
+                          <div className="h-3 w-24 bg-oat rounded" />
+                          <div className="h-5 w-3/4 bg-oat rounded" />
+                          <div className="h-3 w-full bg-oat rounded" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : visibleRecipes.length === 0 ? (
+                  <div className="py-16 px-6 rounded-2xl bg-milk border border-walnut-line text-center space-y-4 animate-fade-up">
+                    <div className="mx-auto w-12 h-12 rounded-2xl bg-oat flex items-center justify-center text-muted">
+                      {activeTab === 'favorites' ? (
+                        <Heart className="w-5 h-5" />
+                      ) : (
+                        <UtensilsCrossed className="w-5 h-5" />
+                      )}
+                    </div>
+
+                    <div>
+                      <h2 className="font-display text-xl font-semibold text-espresso mb-1.5">
+                        {activeRecipes.length === 0 && cloudEnabled
+                          ? 'Your cloud recipe box is empty'
+                          : activeTab === 'favorites' && totalFavorites === 0
+                            ? 'No favourites saved yet'
+                            : 'No recipes match those filters'}
+                      </h2>
+                      <p className="text-sm text-umber max-w-md mx-auto">
+                        {activeRecipes.length === 0 && cloudEnabled
+                          ? 'Write your first recipe from scratch, or add our 6 cozy cafe starter recipes to begin.'
+                          : activeTab === 'favorites' && totalFavorites === 0
+                            ? 'Tap the heart on any recipe card to keep it right here.'
+                            : 'Try searching for a different ingredient or switching back to All categories.'}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                      {activeRecipes.length === 0 && cloudEnabled ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleOpenAddRecipe}
+                            className="inline-flex items-center gap-2 min-h-[44px] px-5 rounded-xl bg-espresso-btn text-milk text-sm font-medium cursor-pointer"
+                          >
+                            <Plus className="w-4 h-4" />
+                            Write first recipe
+                          </button>
+                          <button
+                            type="button"
+                            disabled={seedingStarters}
+                            onClick={handleSeedStarters}
+                            className="inline-flex items-center gap-2 min-h-[44px] px-5 rounded-xl bg-oat hover:bg-beige text-espresso text-sm font-medium cursor-pointer"
+                          >
+                            <BookOpen className="w-4 h-4 text-roast" />
+                            {seedingStarters ? 'Adding...' : 'Add 6 cafe starters'}
+                          </button>
+                        </>
+                      ) : (searchQuery || selectedCategory !== 'All') ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearchQuery('');
+                            setSelectedCategory('All');
+                          }}
+                          className="min-h-[42px] px-4 rounded-xl bg-oat hover:bg-beige text-espresso text-sm font-medium cursor-pointer"
+                        >
+                          Clear filters
+                        </button>
+                      ) : (
+                        activeTab === 'favorites' && (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('recipes')}
+                            className="min-h-[42px] px-4 rounded-xl bg-oat hover:bg-beige text-espresso text-sm font-medium cursor-pointer"
+                          >
+                            Browse all recipes
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {visibleRecipes.map((recipe) => (
+                      <RecipeCard
+                        key={recipe.id}
+                        recipe={recipe}
+                        notebookName={recipe.collectionId ? notebookNameMap[recipe.collectionId] : undefined}
+                        onOpen={(r) => setSelectedRecipeId(r.id)}
+                        onEdit={(r) => {
+                          setEditingRecipe(r);
+                          setEditorOpen(true);
                         }}
-                        className="min-h-[42px] px-4 rounded-xl bg-oat text-espresso text-sm font-medium cursor-pointer"
-                      >
-                        Reset filters
-                      </button>
-                    )
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                {visibleRecipes.map((recipe) => (
-                  <RecipeCard
-                    key={recipe.id}
-                    recipe={recipe}
-                    notebookName={recipe.collectionId ? notebookNameMap[recipe.collectionId] : undefined}
-                    onOpen={(r) => setSelectedRecipeId(r.id)}
-                    onToggleFavorite={handleToggleFavorite}
-                  />
-                ))}
-              </div>
+                        onToggleFavorite={handleToggleFavorite}
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* ---------- SHELVES / NOTEBOOKS VIEW ---------- */}
+            {activeTab === 'notebooks' && (
+              <NotebooksView
+                notebooks={activeNotebooks}
+                recipes={activeRecipes}
+                isSignedIn={cloudEnabled}
+                onCreateNotebook={handleCreateNotebook}
+                onDeleteNotebook={handleDeleteNotebook}
+                onOpenNotebook={(collectionId) => {
+                  setSelectedNotebookId(collectionId);
+                  setSelectedCategory('All');
+                  setActiveTab('recipes');
+                }}
+              />
+            )}
+
+            {/* ---------- MARKET LIST VIEW ---------- */}
+            {activeTab === 'groceries' && (
+              <GroceriesView
+                items={activeGroceries}
+                onAddItem={(label) => handleAddGroceryItem(label)}
+                onToggleItem={handleToggleGroceryItem}
+                onDeleteItem={handleDeleteGroceryItem}
+                onClearChecked={handleClearCheckedGroceries}
+              />
             )}
           </>
-        )}
-
-        {/* ---------- NOTEBOOKS VIEW ---------- */}
-        {activeTab === 'notebooks' && (
-          <NotebooksView
-            notebooks={notebooks}
-            recipes={activeRecipes}
-            isSignedIn={Boolean(uid)}
-            onSignIn={handleSignIn}
-            onCreateNotebook={handleCreateNotebook}
-            onDeleteNotebook={handleDeleteNotebook}
-            onOpenNotebook={(collectionId) => {
-              setSelectedNotebookId(collectionId);
-              setSelectedCategory('All');
-              setActiveTab('recipes');
-            }}
-          />
-        )}
-
-        {/* ---------- GROCERIES VIEW ---------- */}
-        {activeTab === 'groceries' && (
-          <GroceriesView
-            items={activeGroceries}
-            onAddItem={(label) => handleAddGroceryItem(label)}
-            onToggleItem={handleToggleGroceryItem}
-            onDeleteItem={handleDeleteGroceryItem}
-            onClearChecked={handleClearCheckedGroceries}
-          />
         )}
       </main>
 
@@ -1170,48 +2096,64 @@ function RecipeBoxApp() {
         </div>
       </footer>
 
-      {/* Recipe Reader Modal */}
-      {selectedRecipe && (
-        <RecipeDetailModal
-          recipe={selectedRecipe}
-          notebooks={notebooks}
-          canEdit={Boolean(uid && !selectedRecipe.isStarter)}
-          onClose={() => setSelectedRecipeId(null)}
-          onEdit={(r) => {
-            setSelectedRecipeId(null);
-            setEditingRecipe(r);
-            setPendingDraftFromStarter(null);
-            setEditorOpen(true);
-          }}
-          onDelete={handleDeleteRecipe}
-          onToggleFavorite={handleToggleFavorite}
-          onMarkCooked={handleMarkCooked}
-          onAssignNotebook={handleAssignNotebook}
-          onAddIngredientsToGroceries={handleAddIngredientsToGroceries}
-          onSaveCopyToBox={handleSaveCopyToBox}
-        />
-      )}
-
       {/* Recipe Creator / Editor Modal */}
       {editorOpen && (
         <RecipeEditorModal
-          initialRecipe={editingRecipe ?? pendingDraftFromStarter}
-          notebooks={notebooks}
+          initialRecipe={editingRecipe}
+          notebooks={activeNotebooks}
           onClose={() => {
             setEditorOpen(false);
             setEditingRecipe(null);
-            setPendingDraftFromStarter(null);
           }}
           onSave={(draft) => handleSaveRecipe(draft, editingRecipe?.id)}
         />
       )}
 
-      {/* Transient Confirmation Toast */}
+      {/* Sign In / Create Account / Reset Password Modal */}
+      {authModalOpen && (
+        <AuthModal
+          initialMode={authModalMode}
+          onClose={() => setAuthModalOpen(false)}
+          onSuccess={(message) => showToast(message)}
+        />
+      )}
+
+      {/* User Profile Modal */}
+      {profileModalOpen && uid && (
+        <ProfileModal
+          profile={profile}
+          displayNameFallback={user?.displayName || 'Home Cook'}
+          email={user?.email || ''}
+          emailVerified={userEmailVerified}
+          totalRecipes={activeRecipes.length}
+          totalFavorites={totalFavorites}
+          totalCooked={totalCookedCount}
+          totalShared={cloudShares.length}
+          onSaveProfile={handleSaveProfile}
+          onSignOut={handleSignOut}
+          onClose={() => setProfileModalOpen(false)}
+        />
+      )}
+
+      {/* Share Recipe Modal */}
+      {shareModalRecipe && (
+        <ShareRecipeModal
+          recipe={shareModalRecipe}
+          authorName={profile?.displayName || user?.displayName?.split(' ')[0] || ''}
+          cloudEnabled={cloudEnabled}
+          existingShare={sharedBySourceId[shareModalRecipe.id] ?? null}
+          onCreateOrUpdateShare={handleCreateOrUpdateShare}
+          onRevokeShare={handleRevokeShare}
+          onClose={() => setShareModalRecipe(null)}
+        />
+      )}
+
+      {/* Confirmation Toast */}
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-espresso text-milk text-xs sm:text-sm font-medium shadow-lg whitespace-nowrap max-w-[92vw] truncate"
+          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-espresso text-milk text-xs sm:text-sm font-medium shadow-lg whitespace-nowrap max-w-[92vw] truncate animate-fade-up"
         >
           {toast}
         </div>

@@ -4,17 +4,20 @@
   --font-display: "Fraunces", Georgia, serif;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
 
-  --color-cream: #f8f5f0;
+  /* Cozy Cafe Palette: Cream, Warm Beige, Coffee Brown, Caramel */
+  --color-cream: #faf6f0;
   --color-milk: #fffdfa;
-  --color-oat: #f1ece3;
-  --color-walnut-line: #e4dbcd;
-  --color-espresso: #241c16;
-  --color-espresso-btn: #2e221a;
-  --color-espresso-hover: #423125;
-  --color-umber: #66584c;
-  --color-muted: #78695b;
-  --color-roast: #8c4e2e;
-  --color-roast-soft: #f5eae2;
+  --color-oat: #efe6d8;
+  --color-beige: #e7dbc9;
+  --color-walnut-line: #e2d5c3;
+  --color-espresso: #2a1e16;
+  --color-espresso-btn: #3a291e;
+  --color-espresso-hover: #4e3728;
+  --color-umber: #614f40;
+  --color-muted: #746252;
+  --color-roast: #9c5728;
+  --color-caramel: #b8733d;
+  --color-roast-soft: #f5e8dc;
   --color-sage: #4a5d4e;
   --color-sage-soft: #e8eee9;
 }
@@ -26,14 +29,15 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
   }
 
   body {
     margin: 0;
     background-color: var(--color-cream);
     background-image:
-      radial-gradient(rgba(120, 105, 91, 0.055) 0.75px, transparent 0.75px),
-      radial-gradient(rgba(140, 78, 46, 0.03) 0.75px, transparent 0.75px);
+      radial-gradient(rgba(120, 96, 74, 0.055) 0.75px, transparent 0.75px),
+      radial-gradient(rgba(156, 87, 40, 0.032) 0.75px, transparent 0.75px);
     background-size: 28px 28px;
     background-position: 0 0, 14px 14px;
     color: var(--color-espresso);
@@ -71,13 +75,56 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Smooth subtle scrollbars for filter strips */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Subtle Portfolio-Ready Animations (Compositor-Only) */
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes softFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeUp 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-soft-fade {
+  animation: softFade 220ms ease-out both;
+}
+
+.animate-sheet-up {
+  animation: sheetUp 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -87,5 +134,27 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Clean Cookbook Print Styling */
+@media print {
+  header,
+  nav,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+    background-image: none !important;
+  }
+  .print-reset {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
   }
 }

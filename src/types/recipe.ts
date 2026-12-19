@@ -1,10 +1,18 @@
 export type RecipeCategory =
   | 'Breakfast'
+  | 'Lunch'
+  | 'Dinner'
+  | 'Snacks'
+  | 'Desserts';
+
+export type LegacyRecipeCategory =
   | 'Baking'
   | 'Supper'
   | 'Soup & Salad'
   | 'Sweet'
   | 'Drinks';
+
+export type AnyRecipeCategory = RecipeCategory | LegacyRecipeCategory;
 
 export type RecipeDifficulty = 'Easy' | 'Moderate' | 'Weekend';
 
@@ -91,13 +99,36 @@ export interface UserProfile {
   seededStarters: boolean;
 }
 
+export interface SharedRecipe {
+  shareId: string;
+  ownerId: string;
+  sourceRecipeId: string;
+  authorName: string;
+  title: string;
+  subtitle: string;
+  category: RecipeCategory;
+  prepMinutes: number;
+  cookMinutes: number;
+  servings: number;
+  difficulty: RecipeDifficulty;
+  photoKey: string;
+  photoUrl: string;
+  cardTone: CardTone;
+  ingredients: Ingredient[];
+  steps: string[];
+  notes: string;
+  source: string;
+  createdAt?: number;
+  updatedAt?: number;
+  isLocalLink?: boolean;
+}
+
 export const RECIPE_CATEGORIES: RecipeCategory[] = [
   'Breakfast',
-  'Baking',
-  'Supper',
-  'Soup & Salad',
-  'Sweet',
-  'Drinks',
+  'Lunch',
+  'Dinner',
+  'Snacks',
+  'Desserts',
 ];
 
 export const RECIPE_DIFFICULTIES: RecipeDifficulty[] = [
@@ -106,11 +137,41 @@ export const RECIPE_DIFFICULTIES: RecipeDifficulty[] = [
   'Weekend',
 ];
 
+export const CATEGORY_COLORS: Record<RecipeCategory, string> = {
+  Breakfast: '#C48450',
+  Lunch: '#6A7B68',
+  Dinner: '#5C4030',
+  Snacks: '#D4A86A',
+  Desserts: '#8C4E2E',
+};
+
+export function normalizeCategory(raw: string): RecipeCategory {
+  switch (raw) {
+    case 'Breakfast':
+    case 'Baking':
+      return 'Breakfast';
+    case 'Lunch':
+    case 'Soup & Salad':
+      return 'Lunch';
+    case 'Dinner':
+    case 'Supper':
+      return 'Dinner';
+    case 'Snacks':
+    case 'Drinks':
+      return 'Snacks';
+    case 'Desserts':
+    case 'Sweet':
+      return 'Desserts';
+    default:
+      return 'Dinner';
+  }
+}
+
 export const CARD_TONES: { id: CardTone; label: string; bg: string; text: string; border: string; swatch: string }[] = [
-  { id: 'oat', label: 'Warm Oat', bg: 'bg-[#F2ECE1]', text: 'text-[#3D3127]', border: 'border-[#DFD5C5]', swatch: '#E7DEC9' },
-  { id: 'sage', label: 'Cafe Sage', bg: 'bg-[#E7EDE6]', text: 'text-[#2D3C30]', border: 'border-[#CFD9CE]', swatch: '#C9D6C8' },
-  { id: 'honey', label: 'Honey Toast', bg: 'bg-[#F4EBD6]', text: 'text-[#4A371E]', border: 'border-[#E3D3B2]', swatch: '#E6CFA1' },
-  { id: 'cocoa', label: 'Roasted Cocoa', bg: 'bg-[#E9DFD7]', text: 'text-[#38271F]', border: 'border-[#D4C3B6]', swatch: '#C9B19F' },
-  { id: 'berry', label: 'Dried Fig', bg: 'bg-[#EFE5E4]', text: 'text-[#462B2B]', border: 'border-[#DECACA]', swatch: '#D8BABA' },
-  { id: 'linen', label: 'Natural Linen', bg: 'bg-[#F0EEEA]', text: 'text-[#35312C]', border: 'border-[#DDD8D0]', swatch: '#DBD6CD' },
+  { id: 'oat', label: 'Warm Beige', bg: 'bg-[#F0E6D8]', text: 'text-[#3A2C21]', border: 'border-[#DFD1BC]', swatch: '#E6D6BF' },
+  { id: 'sage', label: 'Cafe Sage', bg: 'bg-[#E7ECE5]', text: 'text-[#2D3B2F]', border: 'border-[#CFD9CC]', swatch: '#C9D5C6' },
+  { id: 'honey', label: 'Caramel Milk', bg: 'bg-[#F3E5D0]', text: 'text-[#4B321B]', border: 'border-[#E0C7A5]', swatch: '#DFBF96' },
+  { id: 'cocoa', label: 'Roasted Coffee', bg: 'bg-[#E8DDD3]', text: 'text-[#33231B]', border: 'border-[#D1C0B0]', swatch: '#C4AC98' },
+  { id: 'berry', label: 'Spiced Fig', bg: 'bg-[#EFE3E0]', text: 'text-[#462B27]', border: 'border-[#DEC7C1]', swatch: '#D6B6AF' },
+  { id: 'linen', label: 'Cream Linen', bg: 'bg-[#F4F0E8]', text: 'text-[#362E27]', border: 'border-[#E1D8CA]', swatch: '#DFD6C7' },
 ];

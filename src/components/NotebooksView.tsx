@@ -7,7 +7,6 @@ interface NotebooksViewProps {
   notebooks: RecipeCollection[];
   recipes: Recipe[];
   isSignedIn: boolean;
-  onSignIn: () => void;
   onCreateNotebook: (data: { name: string; description: string; tone: CardTone }) => Promise<void>;
   onDeleteNotebook: (notebook: RecipeCollection) => Promise<void>;
   onOpenNotebook: (collectionId: string) => void;
@@ -17,7 +16,6 @@ export function NotebooksView({
   notebooks,
   recipes,
   isSignedIn,
-  onSignIn,
   onCreateNotebook,
   onDeleteNotebook,
   onOpenNotebook,
@@ -27,6 +25,7 @@ export function NotebooksView({
   const [description, setDescription] = useState('');
   const [tone, setTone] = useState<CardTone>('oat');
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -67,24 +66,14 @@ export function NotebooksView({
           </p>
         </div>
 
-        {isSignedIn ? (
-          <button
-            type="button"
-            onClick={() => setShowForm((s) => !s)}
-            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-espresso-btn hover:bg-espresso-hover text-milk text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-            {showForm ? 'Close' : 'New Notebook'}
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onSignIn}
-            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-espresso-btn hover:bg-espresso-hover text-milk text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Sign in to create notebooks
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => setShowForm((s) => !s)}
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-espresso-btn hover:bg-espresso-hover text-milk text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+          {showForm ? 'Close' : 'New Shelf'}
+        </button>
       </div>
 
       {showForm && (
@@ -157,12 +146,11 @@ export function NotebooksView({
         <div className="py-16 px-6 rounded-2xl bg-milk border border-walnut-line text-center">
           <BookOpen className="w-7 h-7 text-muted mx-auto mb-3" strokeWidth={1.6} />
           <h2 className="font-display text-xl font-semibold text-espresso mb-1.5">
-            {isSignedIn ? 'Your shelf is ready' : 'Sign in to organize your shelf'}
+            Your kitchen shelves are ready
           </h2>
           <p className="text-sm text-umber max-w-md mx-auto">
-            {isSignedIn
-              ? 'Create your first notebook to group weeknight favorites, baking projects, or family dishes.'
-              : 'Your custom notebooks sync automatically between your phone and laptop once you sign in with Google.'}
+            Create your first shelf to group weeknight favourites, baking projects, or family dishes.
+            {!isSignedIn && ' They stay saved in this browser right away.'}
           </p>
         </div>
       ) : (
@@ -180,14 +168,36 @@ export function NotebooksView({
                     <span className={`text-xs font-medium opacity-75 tabular-nums ${toneStyle.text}`}>
                       {count} {count === 1 ? 'recipe' : 'recipes'}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteNotebook(nb)}
-                      aria-label={`Delete notebook ${nb.name}`}
-                      className="p-1.5 rounded-lg opacity-50 hover:opacity-100 hover:bg-milk/50 text-espresso transition-opacity cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {confirmDeleteId === nb.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await onDeleteNotebook(nb);
+                            setConfirmDeleteId(null);
+                          }}
+                          className="min-h-[30px] px-2.5 rounded-lg bg-[#8F2D24] text-milk text-[11px] font-medium hover:opacity-90 cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="min-h-[30px] px-2 rounded-lg bg-milk/80 text-espresso text-[11px] font-medium hover:bg-milk cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(nb.id)}
+                        aria-label={`Delete shelf ${nb.name}`}
+                        className="min-h-[36px] min-w-[36px] -mr-2 -mt-2 flex items-center justify-center rounded-lg opacity-65 hover:opacity-100 hover:bg-milk/60 text-espresso transition-opacity cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
 
                   <button

@@ -34,7 +34,7 @@ service cloud.firestore {
     }
 
     function isValidCategory(category) {
-      return category in ['Breakfast', 'Baking', 'Supper', 'Soup & Salad', 'Sweet', 'Drinks'];
+      return category in ['Breakfast', 'Lunch', 'Dinner', 'Snacks', 'Desserts', 'Baking', 'Supper', 'Soup & Salad', 'Sweet', 'Drinks'];
     }
 
     function isValidDifficulty(difficulty) {
@@ -142,6 +142,40 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidSharedRecipe(data) {
+      return data.keys().hasAll([
+          'ownerId', 'sourceRecipeId', 'authorName', 'title', 'subtitle', 'category',
+          'prepMinutes', 'cookMinutes', 'servings', 'difficulty', 'photoKey',
+          'photoUrl', 'cardTone', 'ingredients', 'steps', 'notes', 'source',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'sourceRecipeId', 'authorName', 'title', 'subtitle', 'category',
+          'prepMinutes', 'cookMinutes', 'servings', 'difficulty', 'photoKey',
+          'photoUrl', 'cardTone', 'ingredients', 'steps', 'notes', 'source',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId) &&
+        data.sourceRecipeId is string && isValidId(data.sourceRecipeId) &&
+        data.authorName is string && data.authorName.size() <= 80 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.subtitle is string && data.subtitle.size() <= 180 &&
+        isValidCategory(data.category) &&
+        data.prepMinutes is number && data.prepMinutes >= 0 && data.prepMinutes <= 600 &&
+        data.cookMinutes is number && data.cookMinutes >= 0 && data.cookMinutes <= 1440 &&
+        data.servings is number && data.servings >= 1 && data.servings <= 48 &&
+        isValidDifficulty(data.difficulty) &&
+        data.photoKey is string && data.photoKey.size() >= 1 && data.photoKey.size() <= 64 && data.photoKey.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isSafePhotoUrl(data.photoUrl) &&
+        isValidTone(data.cardTone) &&
+        isValidIngredientList(data.ingredients) &&
+        isValidStepList(data.steps) &&
+        data.notes is string && data.notes.size() <= 1200 &&
+        data.source is string && data.source.size() <= 120 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     match /users/{userId}/profile/{profileId} {
       allow get: if isValidId(userId) && profileId == 'info' && isOwner(userId);
       allow list: if false;
@@ -217,6 +251,27 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['label', 'recipeTitle', 'checked', 'updatedAt'])
         );
       allow delete: if isVerified() && isValidId(userId) && isValidId(itemId) && isOwner(userId);
+    }
+
+    match /sharedRecipes/{shareId} {
+      allow get: if isValidId(shareId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(shareId)
+        && isValidSharedRecipe(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(shareId)
+        && isValidSharedRecipe(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().sourceRecipeId == existing().sourceRecipeId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'authorName', 'title', 'subtitle', 'category', 'prepMinutes', 'cookMinutes',
+          'servings', 'difficulty', 'photoKey', 'photoUrl', 'cardTone',
+          'ingredients', 'steps', 'notes', 'source', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(shareId) && isOwner(existing().ownerId);
     }
   }
 }

@@ -1,4 +1,4 @@
-import { Heart } from 'lucide-react';
+import { Heart, Pencil } from 'lucide-react';
 import type { Recipe } from '../types/recipe';
 import { formatMinutes } from '../lib/scaling';
 import { RecipePhoto } from './RecipePhoto';
@@ -7,6 +7,7 @@ interface RecipeCardProps {
   recipe: Recipe;
   notebookName?: string;
   onOpen: (recipe: Recipe) => void;
+  onEdit: (recipe: Recipe) => void;
   onToggleFavorite: (recipe: Recipe) => void;
 }
 
@@ -20,12 +21,13 @@ export function RecipeCard({
   recipe,
   notebookName,
   onOpen,
+  onEdit,
   onToggleFavorite,
 }: RecipeCardProps) {
   const totalMinutes = (recipe.prepMinutes || 0) + (recipe.cookMinutes || 0);
 
   return (
-    <article className="group flex flex-col h-full bg-milk border border-walnut-line/90 rounded-[22px] p-2.5 pb-4 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-[#D4C7B4] hover:shadow-[0_14px_32px_-18px_rgba(36,28,22,0.22)]">
+    <article className="group flex flex-col h-full bg-milk border border-walnut-line/90 rounded-[22px] p-2.5 pb-4 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-1 hover:border-caramel/45 hover:shadow-[0_16px_34px_-18px_rgba(42,30,22,0.24)] animate-fade-up">
       {/* Printed Cookbook Photo Frame */}
       <div className="relative rounded-[14px] overflow-hidden">
         <button
@@ -44,26 +46,41 @@ export function RecipeCard({
           />
         </button>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleFavorite(recipe);
-          }}
-          aria-label={recipe.isFavorite ? 'Remove from favorites' : 'Keep in favorites'}
-          aria-pressed={recipe.isFavorite}
-          className={`absolute top-2.5 right-2.5 min-h-[40px] min-w-[40px] sm:min-h-[38px] sm:min-w-[38px] rounded-full flex items-center justify-center backdrop-blur-md transition-[background-color,color,transform] active:scale-95 cursor-pointer ${
-            recipe.isFavorite
-              ? 'bg-milk/95 text-roast shadow-sm'
-              : 'bg-espresso/30 text-milk hover:bg-milk/95 hover:text-espresso'
-          }`}
-        >
-          <Heart
-            className="w-4 h-4"
-            fill={recipe.isFavorite ? 'currentColor' : 'none'}
-            strokeWidth={1.9}
-          />
-        </button>
+        {/* Quick Actions Overlay */}
+        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit(recipe);
+            }}
+            aria-label={`Edit ${recipe.title}`}
+            className="min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center backdrop-blur-md bg-espresso/32 text-milk opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 hover:bg-milk/95 hover:text-espresso transition-[opacity,background-color,color] cursor-pointer"
+          >
+            <Pencil className="w-3.5 h-3.5" strokeWidth={1.9} />
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleFavorite(recipe);
+            }}
+            aria-label={recipe.isFavorite ? 'Remove from favourites' : 'Save to favourites'}
+            aria-pressed={recipe.isFavorite}
+            className={`min-h-[40px] min-w-[40px] sm:min-h-[38px] sm:min-w-[38px] rounded-full flex items-center justify-center backdrop-blur-md transition-[background-color,color,transform] active:scale-95 cursor-pointer ${
+              recipe.isFavorite
+                ? 'bg-milk/95 text-roast shadow-sm'
+                : 'bg-espresso/32 text-milk hover:bg-milk/95 hover:text-espresso'
+            }`}
+          >
+            <Heart
+              className="w-4 h-4"
+              fill={recipe.isFavorite ? 'currentColor' : 'none'}
+              strokeWidth={1.9}
+            />
+          </button>
+        </div>
       </div>
 
       {/* Card Body */}

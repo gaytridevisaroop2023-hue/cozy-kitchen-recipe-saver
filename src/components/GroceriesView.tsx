@@ -20,6 +20,7 @@ export function GroceriesView({
 }: GroceriesViewProps) {
   const [newItem, setNewItem] = useState('');
   const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   const remaining = items.filter((i) => !i.checked);
   const completed = items.filter((i) => i.checked);
@@ -28,10 +29,13 @@ export function GroceriesView({
     e.preventDefault();
     const trimmed = newItem.trim().slice(0, BLUEPRINT_LIMITS.groceryLabelMax);
     if (!trimmed) return;
+    setAddError(null);
     setAdding(true);
     try {
       await onAddItem(trimmed);
       setNewItem('');
+    } catch {
+      setAddError('Could not add that item right now. Please try again.');
     } finally {
       setAdding(false);
     }
@@ -64,24 +68,35 @@ export function GroceriesView({
       </div>
 
       {/* Add Quick Item */}
-      <form onSubmit={handleSubmit} className="flex gap-2.5">
-        <input
-          type="text"
-          maxLength={BLUEPRINT_LIMITS.groceryLabelMax}
-          value={newItem}
-          onChange={(e) => setNewItem(e.target.value)}
-          placeholder="Add an ingredient, e.g., salted butter or lemons"
-          className="flex-1 min-h-[46px] px-4 rounded-xl bg-milk border border-walnut-line text-sm text-espresso placeholder:text-muted"
-        />
-        <button
-          type="submit"
-          disabled={adding || !newItem.trim()}
-          className="inline-flex items-center justify-center gap-1.5 min-h-[46px] px-5 rounded-xl bg-espresso-btn hover:bg-espresso-hover text-milk text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-        >
-          <Plus className="w-4 h-4" />
-          Add
-        </button>
-      </form>
+      <div className="space-y-2">
+        <form onSubmit={handleSubmit} className="flex gap-2.5">
+          <input
+            type="text"
+            maxLength={BLUEPRINT_LIMITS.groceryLabelMax}
+            value={newItem}
+            onChange={(e) => {
+              setNewItem(e.target.value);
+              if (addError) setAddError(null);
+            }}
+            placeholder="Add an ingredient, e.g., salted butter or lemons"
+            aria-label="Add a market list item"
+            className="flex-1 min-h-[46px] px-4 rounded-xl bg-milk border border-walnut-line text-sm text-espresso placeholder:text-muted"
+          />
+          <button
+            type="submit"
+            disabled={adding || !newItem.trim()}
+            className="inline-flex items-center justify-center gap-1.5 min-h-[46px] px-5 rounded-xl bg-espresso-btn hover:bg-espresso-hover text-milk text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+          >
+            <Plus className="w-4 h-4" />
+            Add
+          </button>
+        </form>
+        {addError && (
+          <p role="alert" className="text-xs text-[#8F2D24] font-medium px-1">
+            {addError}
+          </p>
+        )}
+      </div>
 
       {items.length === 0 ? (
         <div className="py-16 px-6 rounded-2xl bg-milk border border-walnut-line text-center">

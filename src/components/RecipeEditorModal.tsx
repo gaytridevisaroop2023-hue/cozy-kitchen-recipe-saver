@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Plus, Trash2, Upload, X } from 'lucide-react';
 import {
   CARD_TONES,
   RECIPE_CATEGORIES,
@@ -14,6 +14,11 @@ import {
 } from '../types/recipe';
 import { CAFE_PHOTOS } from '../data/starterRecipes';
 import { BLUEPRINT_LIMITS, sanitizeRecipeDraft } from '../lib/scaling';
+import {
+  compressImageFile,
+  isUploadedPhotoKey,
+  saveUploadedPhoto,
+} from '../lib/imageStore';
 import { RecipePhoto } from './RecipePhoto';
 
 interface RecipeEditorModalProps {
@@ -52,9 +57,12 @@ export function RecipeEditorModal({
   onClose,
   onSave,
 }: RecipeEditorModalProps) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const editorScrollRef = useRef<HTMLDivElement>(null);
+
   const [title, setTitle] = useState(initialRecipe?.title ?? '');
   const [subtitle, setSubtitle] = useState(initialRecipe?.subtitle ?? '');
-  const [category, setCategory] = useState<RecipeCategory>(initialRecipe?.category ?? 'Supper');
+  const [category, setCategory] = useState<RecipeCategory>(initialRecipe?.category ?? 'Dinner');
   const [difficulty, setDifficulty] = useState<RecipeDifficulty>(initialRecipe?.difficulty ?? 'Easy');
   const [prepMinutes, setPrepMinutes] = useState(String(initialRecipe?.prepMinutes ?? 15));
   const [cookMinutes, setCookMinutes] = useState(String(initialRecipe?.cookMinutes ?? 25));
@@ -75,6 +83,9 @@ export function RecipeEditorModal({
 
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -90,6 +101,22 @@ export function RecipeEditorModal({
       document.body.style.overflow = prev;
     };
   }, [onClose]);
+
+  const handleImageFile = async (file: File | undefined | null) => {
+    if (!file) return;
+    setUploadError(null);
+    setUploadingPhoto(true);
+    try {
+      const compressedDataUrl = await compressImageFile(file);
+      const uploadedKey = await saveUploadedPhoto(compressedDataUrl);
+      setPhotoKey(uploadedKey);
+      setPhotoUrl('');
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Could not upload that image.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
 
   const updateIngredient = (idx: number, field: keyof Ingredient, value: string) => {
     setIngredients((prev) => prev.map((item, i) => (i === idx ? { ...item, [field]: value } : item)));
@@ -132,6 +159,7 @@ export function RecipeEditorModal({
     const result = sanitizeRecipeDraft(draft);
     if (!result.valid || !result.data) {
       setError(result.error || 'Please check the highlighted fields.');
+      editorScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
@@ -143,9 +171,14 @@ export function RecipeEditorModal({
       const message = err instanceof Error ? err.message : '';
       if (message.toLowerCase().includes('quota')) {
         setError('Daily storage limit reached. Please try again tomorrow.');
+      } else if (message.toLowerCase().includes('permission')) {
+        setError('Could not save to cloud right now. Please sign in and verify your email.');
+      } else if (message.toLowerCase().includes('network') || message.toLowerCase().includes('offline')) {
+        setError('You appear to be offline. Check your connection and try again.');
       } else {
         setError('Could not save this recipe right now. Please try again.');
       }
+      editorScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setSaving(false);
     }
@@ -153,7 +186,7 @@ export function RecipeEditorModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-espresso/55 backdrop-blur-sm md:p-6"
+      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-espresso/55 backdrop-blur-sm md:p-6 animate-soft-fade"
       role="dialog"
       aria-modal="true"
       aria-labelledby="recipe-editor-title"
@@ -161,13 +194,13 @@ export function RecipeEditorModal({
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-3xl max-h-[94vh] md:max-h-[90vh] bg-milk rounded-t-3xl md:rounded-3xl border border-walnut-line shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-3xl max-h-[94vh] md:max-h-[90vh] bg-milk rounded-t-3xl md:rounded-3xl border border-walnut-line shadow-2xl flex flex-col overflow-hidden animate-sheet-up"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="shrink-0 px-5 sm:px-7 h-14 flex items-center justify-between border-b border-walnut-line bg-milk">
           <h2 id="recipe-editor-title" className="font-display text-lg font-semibold text-espresso">
-            {initialRecipe && !initialRecipe.isStarter ? 'Edit recipe' : 'Add a new recipe'}
+            {initialRecipe ? 'Edit recipe' : 'Add a new recipe'}
           </h2>
           <button
             type="button"
@@ -180,7 +213,7 @@ export function RecipeEditorModal({
         </div>
 
         {/* Scrollable Form Fields */}
-        <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-6 space-y-6">
+        <div ref={editorScrollRef} className="flex-1 overflow-y-auto px-5 sm:px-7 py-6 space-y-6">
           {error && (
             <div className="p-3.5 rounded-xl bg-[#F8E9E6] text-[#7A241C] text-sm border border-[#EBCBC5]">
               {error}
@@ -306,7 +339,7 @@ export function RecipeEditorModal({
 
               <div>
                 <label htmlFor="rc-notebook" className="block text-xs font-semibold text-espresso mb-1.5">
-                  Notebook
+                  Kitchen shelf
                 </label>
                 <select
                   id="rc-notebook"
@@ -340,7 +373,7 @@ export function RecipeEditorModal({
             </div>
           </div>
 
-          {/* Photo Card Appearance */}
+          {/* Photo Upload + Curated Cafe Photos */}
           <div className="pt-5 border-t border-walnut-line space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-base font-semibold text-espresso">Cover photo</h3>
@@ -351,66 +384,134 @@ export function RecipeEditorModal({
                   onChange={(e) => setIsFavorite(e.target.checked)}
                   className="rounded border-walnut-line accent-roast"
                 />
-                Mark as favorite
+                Save as favourite
               </label>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start">
-              <div className="sm:col-span-4 rounded-xl overflow-hidden border border-walnut-line">
-                <RecipePhoto
-                  title={title || 'Your Recipe'}
-                  category={category}
-                  photoKey={photoKey}
-                  photoUrl={photoUrl}
-                  cardTone={cardTone}
-                  aspectClassName="aspect-[4/3]"
-                />
-              </div>
-
-              <div className="sm:col-span-8 space-y-3">
-                <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
-                  {CAFE_PHOTOS.map((photo) => (
+              <div className="sm:col-span-5 space-y-2">
+                <div className="rounded-2xl overflow-hidden border border-walnut-line">
+                  <RecipePhoto
+                    title={title || 'Your Recipe'}
+                    category={category}
+                    photoKey={photoKey}
+                    photoUrl={photoUrl}
+                    cardTone={cardTone}
+                    aspectClassName="aspect-[4/3]"
+                  />
+                </div>
+                {isUploadedPhotoKey(photoKey) && (
+                  <div className="flex items-center justify-center gap-2 text-[11px]">
+                    <span className="text-sage font-medium">Saved in this browser</span>
                     <button
-                      key={photo.key}
                       type="button"
                       onClick={() => {
-                        setPhotoKey(photo.key);
+                        setPhotoKey('none');
                         setPhotoUrl('');
                       }}
-                      title={photo.label}
-                      className={`aspect-square rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${
-                        !photoUrl && photoKey === photo.key
-                          ? 'border-roast ring-2 ring-roast/25'
-                          : 'border-transparent hover:border-walnut-line'
-                      }`}
+                      className="text-muted hover:text-[#8F2D24] underline underline-offset-2 cursor-pointer"
                     >
-                      <img
-                        src={photo.src}
-                        alt={photo.label}
-                        className="w-full h-full object-cover"
-                      />
+                      Remove
                     </button>
-                  ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="sm:col-span-7 space-y-3">
+                {/* Drag & Drop / Browse Upload Zone */}
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragActive(true);
+                  }}
+                  onDragLeave={() => setDragActive(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragActive(false);
+                    handleImageFile(e.dataTransfer.files?.[0]);
+                  }}
+                  className={`rounded-2xl border-2 border-dashed p-4 text-center transition-colors ${
+                    dragActive
+                      ? 'border-roast bg-roast-soft/60'
+                      : 'border-walnut-line bg-cream/70 hover:border-caramel/60'
+                  }`}
+                >
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      handleImageFile(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                  <Upload className="w-5 h-5 text-roast mx-auto mb-1.5" strokeWidth={1.8} />
+                  <p className="text-xs text-umber mb-2">
+                    {uploadingPhoto
+                      ? 'Optimizing your photo...'
+                      : 'Drop your own dish photo here, or'}
+                  </p>
                   <button
                     type="button"
-                    onClick={() => {
-                      setPhotoKey('none');
-                      setPhotoUrl('');
-                    }}
-                    title="Typography card"
-                    className={`aspect-square rounded-lg border-2 text-[10px] font-medium flex items-center justify-center transition-all cursor-pointer ${
-                      CARD_TONES.find((t) => t.id === cardTone)?.bg ?? 'bg-oat'
-                    } text-espresso ${
-                      !photoUrl && photoKey === 'none'
-                        ? 'border-roast ring-2 ring-roast/25'
-                        : 'border-walnut-line'
-                    }`}
+                    disabled={uploadingPhoto}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="min-h-[34px] px-3.5 rounded-lg bg-espresso-btn hover:bg-espresso-hover text-milk text-xs font-medium cursor-pointer disabled:opacity-60"
                   >
-                    Text
+                    Upload photo
                   </button>
+                  {uploadError && (
+                    <p className="text-xs text-[#8F2D24] mt-2">{uploadError}</p>
+                  )}
                 </div>
 
-                {/* Tone Swatches for typographic card / fallback */}
+                {/* Preset Cafe Photos */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] text-muted">Or pick a cafe photo</div>
+                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
+                    {CAFE_PHOTOS.map((photo) => (
+                      <button
+                        key={photo.key}
+                        type="button"
+                        onClick={() => {
+                          setPhotoKey(photo.key);
+                          setPhotoUrl('');
+                        }}
+                        title={photo.label}
+                        className={`aspect-square rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${
+                          !photoUrl && photoKey === photo.key
+                            ? 'border-roast ring-2 ring-roast/25'
+                            : 'border-transparent hover:border-walnut-line'
+                        }`}
+                      >
+                        <img
+                          src={photo.src}
+                          alt={photo.label}
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPhotoKey('none');
+                        setPhotoUrl('');
+                      }}
+                      title="Text card"
+                      className={`aspect-square rounded-lg border-2 text-[10px] font-medium flex items-center justify-center transition-all cursor-pointer ${
+                        CARD_TONES.find((t) => t.id === cardTone)?.bg ?? 'bg-oat'
+                      } text-espresso ${
+                        !photoUrl && photoKey === 'none'
+                          ? 'border-roast ring-2 ring-roast/25'
+                          : 'border-walnut-line'
+                      }`}
+                    >
+                      Text
+                    </button>
+                  </div>
+                </div>
+
+                {/* Card Tone Swatches */}
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs text-muted mr-1">Card tone</span>
                   {CARD_TONES.map((t) => (
@@ -435,8 +536,8 @@ export function RecipeEditorModal({
                   maxLength={BLUEPRINT_LIMITS.photoUrlMax}
                   value={photoUrl}
                   onChange={(e) => setPhotoUrl(e.target.value)}
-                  placeholder="Or paste an https:// photo URL"
-                  className="w-full min-h-[40px] px-3 rounded-xl bg-cream border border-walnut-line text-xs text-espresso placeholder:text-muted"
+                  placeholder="Or paste an https:// photo link"
+                  className="w-full min-h-[38px] px-3 rounded-xl bg-cream border border-walnut-line text-xs text-espresso placeholder:text-muted"
                 />
               </div>
             </div>
@@ -535,7 +636,7 @@ export function RecipeEditorModal({
               <button
                 type="button"
                 onClick={() => setIngredients((prev) => [...prev, { ...EMPTY_INGREDIENT }])}
-                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg bg-oat hover:bg-walnut-line/80 text-xs font-medium text-espresso cursor-pointer"
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg bg-oat hover:bg-beige text-xs font-medium text-espresso cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add ingredient
@@ -545,7 +646,9 @@ export function RecipeEditorModal({
 
           {/* Method Steps */}
           <div className="pt-5 border-t border-walnut-line space-y-3">
-            <h3 className="font-display text-base font-semibold text-espresso">Method steps *</h3>
+            <h3 className="font-display text-base font-semibold text-espresso">
+              Cooking instructions *
+            </h3>
             <div className="space-y-2.5">
               {steps.map((step, idx) => (
                 <div key={idx} className="flex items-start gap-2">
@@ -600,7 +703,7 @@ export function RecipeEditorModal({
               <button
                 type="button"
                 onClick={() => setSteps((prev) => [...prev, ''])}
-                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg bg-oat hover:bg-walnut-line/80 text-xs font-medium text-espresso cursor-pointer"
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg bg-oat hover:bg-beige text-xs font-medium text-espresso cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add step
@@ -630,13 +733,13 @@ export function RecipeEditorModal({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] px-5 rounded-xl bg-oat hover:bg-walnut-line/80 text-espresso text-sm font-medium transition-colors cursor-pointer"
+            className="min-h-[44px] px-5 rounded-xl bg-oat hover:bg-beige text-espresso text-sm font-medium transition-colors cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || uploadingPhoto}
             className="min-h-[44px] px-6 rounded-xl bg-espresso-btn hover:bg-espresso-hover text-milk text-sm font-medium transition-colors cursor-pointer disabled:opacity-60"
           >
             {saving ? 'Saving...' : initialRecipe ? 'Save changes' : 'Save recipe'}
