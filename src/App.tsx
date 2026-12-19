@@ -86,7 +86,8 @@ import { SharedRecipeView } from './components/SharedRecipeView';
 
 type SortOption = 'newest' | 'quickest' | 'title' | 'most-cooked';
 
-const GUEST_RECIPES_KEY = 'cupboard_guest_recipes_v2';
+const GUEST_RECIPES_KEY = 'cupboard_guest_recipes_v3';
+const LEGACY_GUEST_RECIPES_KEY = 'cupboard_guest_recipes_v2';
 const GUEST_NOTEBOOKS_KEY = 'cupboard_guest_notebooks_v2';
 const GUEST_GROCERIES_KEY = 'cupboard_guest_groceries_v2';
 
@@ -110,13 +111,45 @@ function loadGuestRecipes(): Recipe[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        return parsed.map((r) => ({
-          ...r,
-          category: normalizeCategory(String(r.category || 'Dinner')),
-          isStarter: false,
-        }));
+        const starterPhotoById = Object.fromEntries(
+          STARTER_RECIPES.map((s) => [s.id, s.photoKey])
+        );
+        return parsed.map((r) => {
+          const fallbackKey =
+            r &&
+            typeof r.id === 'string' &&
+            r.photoKey === 'none' &&
+            !r.photoUrl &&
+            starterPhotoById[r.id]
+              ? starterPhotoById[r.id]
+              : r.photoKey;
+          return {
+            ...r,
+            photoKey: fallbackKey,
+            category: normalizeCategory(String(r.category || 'Dinner')),
+            isStarter: false,
+          };
+        });
       }
     }
+    const starters = buildGuestStarterRecipes().map((r) => ({ ...r, isStarter: false }));
+    const legacyRaw = localStorage.getItem(LEGACY_GUEST_RECIPES_KEY);
+    if (legacyRaw) {
+      const legacyParsed = JSON.parse(legacyRaw);
+      if (Array.isArray(legacyParsed)) {
+        const customRecipes = legacyParsed
+          .filter((r) => r && typeof r.id === 'string' && !r.id.startsWith('starter-'))
+          .map((r) => ({
+            ...r,
+            category: normalizeCategory(String(r.category || 'Dinner')),
+            isStarter: false,
+          }));
+        if (customRecipes.length > 0) {
+          return [...customRecipes, ...starters];
+        }
+      }
+    }
+    return starters;
   } catch {
     // Fall back to starters
   }
@@ -847,7 +880,7 @@ function RecipeBoxApp() {
       }
       await batch.commit();
       setProfile((prev) => (prev ? { ...prev, seededStarters: true } : prev));
-      showToast('Added 6 cafe starter recipes to your cloud box.');
+      showToast(`Added ${STARTER_RECIPES.length} homemade recipes to your cloud box.`);
     } catch (error) {
       reportCloudError(
         error,
@@ -1793,7 +1826,7 @@ function RecipeBoxApp() {
                               className="inline-flex items-center gap-2 min-h-[46px] px-5 rounded-xl bg-oat hover:bg-beige text-espresso text-sm font-medium transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
                             >
                               <BookOpen className="w-4 h-4 text-roast" />
-                              {seedingStarters ? 'Adding...' : 'Add 6 cafe starters'}
+                              {seedingStarters ? 'Adding...' : `Add ${STARTER_RECIPES.length} homemade recipes`}
                             </button>
                           )}
                         </div>
@@ -1979,7 +2012,7 @@ function RecipeBoxApp() {
                       </h2>
                       <p className="text-sm text-umber max-w-md mx-auto">
                         {activeRecipes.length === 0 && cloudEnabled
-                          ? 'Write your first recipe from scratch, or add our 6 cozy cafe starter recipes to begin.'
+                          ? `Write your first recipe from scratch, or add our ${STARTER_RECIPES.length} homemade dishes to begin.`
                           : activeTab === 'favorites' && totalFavorites === 0
                             ? 'Tap the heart on any recipe card to keep it right here.'
                             : 'Try searching for a different ingredient or switching back to All categories.'}
@@ -2004,7 +2037,7 @@ function RecipeBoxApp() {
                             className="inline-flex items-center gap-2 min-h-[44px] px-5 rounded-xl bg-oat hover:bg-beige text-espresso text-sm font-medium cursor-pointer"
                           >
                             <BookOpen className="w-4 h-4 text-roast" />
-                            {seedingStarters ? 'Adding...' : 'Add 6 cafe starters'}
+                            {seedingStarters ? 'Adding...' : `Add ${STARTER_RECIPES.length} homemade recipes`}
                           </button>
                         </>
                       ) : (searchQuery || selectedCategory !== 'All') ? (
