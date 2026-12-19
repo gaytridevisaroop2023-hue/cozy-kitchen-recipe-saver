@@ -398,6 +398,7 @@ export function RecipeDetailView({
                     <li key={idx}>
                       <button
                         type="button"
+                        aria-pressed={checked}
                         onClick={() =>
                           setCheckedIngredients((prev) => ({ ...prev, [idx]: !prev[idx] }))
                         }
@@ -571,6 +572,7 @@ export function RecipeDetailView({
                   <li key={idx}>
                     <button
                       type="button"
+                      aria-pressed={done}
                       onClick={() =>
                         setDoneSteps((prev) => ({ ...prev, [idx]: !prev[idx] }))
                       }

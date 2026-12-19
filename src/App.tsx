@@ -65,7 +65,7 @@ import {
   testConnection,
 } from './lib/firebase';
 import { deleteUploadedPhoto } from './lib/imageStore';
-import { BLUEPRINT_LIMITS, isValidIdString } from './lib/scaling';
+import { BLUEPRINT_LIMITS, isSafePhotoUrl, isValidIdString } from './lib/scaling';
 import {
   buildCloudShareUrl,
   decodeLocalSharePayload,
@@ -1124,7 +1124,9 @@ function RecipeBoxApp() {
       servings: recipe.servings,
       difficulty: recipe.difficulty,
       photoKey: sanitizePhotoKeyForSharing(recipe.photoKey),
-      photoUrl: recipe.photoUrl.slice(0, BLUEPRINT_LIMITS.photoUrlMax),
+      photoUrl: isSafePhotoUrl(recipe.photoUrl)
+        ? recipe.photoUrl.trim().slice(0, BLUEPRINT_LIMITS.photoUrlMax)
+        : '',
       cardTone: recipe.cardTone,
       ingredients: recipe.ingredients.slice(0, BLUEPRINT_LIMITS.ingredientsMax),
       steps: recipe.steps.slice(0, BLUEPRINT_LIMITS.stepsMax),
@@ -1411,15 +1413,20 @@ function RecipeBoxApp() {
   };
 
   const handleAddIngredientsToGroceries = async (items: string[], recipeTitle: string): Promise<number> => {
-    const existingLabels = new Set(
+    const seenLabels = new Set(
       activeGroceries
         .filter((g) => !g.checked)
         .map((g) => g.label.trim().toLowerCase())
     );
-    const uniqueItems = items
-      .map((l) => l.trim().slice(0, BLUEPRINT_LIMITS.groceryLabelMax))
-      .filter((l) => l.length > 0 && !existingLabels.has(l.toLowerCase()))
-      .slice(0, 40);
+    const uniqueItems: string[] = [];
+    for (const raw of items) {
+      const clean = raw.trim().slice(0, BLUEPRINT_LIMITS.groceryLabelMax);
+      const key = clean.toLowerCase();
+      if (!clean || seenLabels.has(key)) continue;
+      seenLabels.add(key);
+      uniqueItems.push(clean);
+      if (uniqueItems.length >= 40) break;
+    }
 
     if (uniqueItems.length === 0) {
       showToast('Those ingredients are already on your market list.');

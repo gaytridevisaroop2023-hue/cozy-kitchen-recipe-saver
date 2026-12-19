@@ -117,12 +117,13 @@ export function GroceriesView({
             >
               <button
                 type="button"
+                aria-pressed={false}
                 onClick={() => onToggleItem(item)}
                 className="flex-1 flex items-center gap-3.5 py-3 text-left cursor-pointer min-w-0"
               >
                 <span className="w-5 h-5 shrink-0 rounded-md border border-muted/50 bg-milk flex items-center justify-center" />
                 <div className="min-w-0">
-                  <div className="text-[15px] text-espresso truncate">{item.label}</div>
+                  <div className="text-[15px] text-espresso leading-snug break-words">{item.label}</div>
                   {item.recipeTitle && (
                     <div className="text-xs text-muted truncate">{item.recipeTitle}</div>
                   )}
@@ -132,7 +133,7 @@ export function GroceriesView({
                 type="button"
                 onClick={() => onDeleteItem(item)}
                 aria-label={`Remove ${item.label}`}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-muted hover:text-[#8F2D24] cursor-pointer"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-muted hover:text-[#8F2D24] cursor-pointer shrink-0"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -146,6 +147,7 @@ export function GroceriesView({
             >
               <button
                 type="button"
+                aria-pressed={true}
                 onClick={() => onToggleItem(item)}
                 className="flex-1 flex items-center gap-3.5 py-2.5 text-left cursor-pointer min-w-0"
               >
@@ -153,7 +155,7 @@ export function GroceriesView({
                   <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
                 </span>
                 <div className="min-w-0">
-                  <div className="text-[14.5px] text-muted line-through truncate">{item.label}</div>
+                  <div className="text-[14.5px] text-muted line-through leading-snug break-words">{item.label}</div>
                   {item.recipeTitle && (
                     <div className="text-xs text-muted/70 truncate">{item.recipeTitle}</div>
                   )}
@@ -163,7 +165,7 @@ export function GroceriesView({
                 type="button"
                 onClick={() => onDeleteItem(item)}
                 aria-label={`Remove ${item.label}`}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-muted hover:text-[#8F2D24] cursor-pointer"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-muted hover:text-[#8F2D24] cursor-pointer shrink-0"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
