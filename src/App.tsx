@@ -42,6 +42,8 @@ import {
   type ActiveTab,
   type CardTone,
   type GroceryItem,
+  type MealPlan,
+  type MealSlot,
   type Recipe,
   type RecipeCategory,
   type RecipeCollection,
@@ -49,6 +51,7 @@ import {
   type SharedRecipe,
   type UnitSystem,
   type UserProfile,
+  type WeekDay,
 } from './types/recipe';
 import {
   HERO_IMAGE_PATH,
@@ -65,10 +68,17 @@ import {
   testConnection,
 } from './lib/firebase';
 import { deleteUploadedPhoto } from './lib/imageStore';
-import { BLUEPRINT_LIMITS, isSafePhotoUrl, isValidIdString } from './lib/scaling';
+import {
+  BLUEPRINT_LIMITS,
+  formatIngredientLine,
+  formatMinutes,
+  isSafePhotoUrl,
+  isValidIdString,
+} from './lib/scaling';
 import {
   STARTER_GROCERY_ITEMS,
   buildGuestStarterGroceries,
+  computeGroceryMerge,
   formatGroceryLabel,
 } from './lib/grocery';
 import {
@@ -83,13 +93,15 @@ import { RecipeCard } from './components/RecipeCard';
 import { RecipeDetailView } from './components/RecipeDetailView';
 import { RecipeEditorModal } from './components/RecipeEditorModal';
 import { NotebooksView } from './components/NotebooksView';
+import { MealPlannerView } from './components/MealPlannerView';
 import { GroceriesView } from './components/GroceriesView';
+import { RecipePhoto } from './components/RecipePhoto';
 import { AuthModal, type AuthMode } from './components/AuthModal';
 import { ProfileModal } from './components/ProfileModal';
 import { ShareRecipeModal } from './components/ShareRecipeModal';
 import { SharedRecipeView } from './components/SharedRecipeView';
 
-type SortOption = 'newest' | 'quickest' | 'title' | 'most-cooked';
+type SortOption = 'newest' | 'oldest' | 'quickest' | 'title' | 'most-cooked';
 
 const GUEST_RECIPES_KEY = 'cupboard_guest_recipes_v3';
 const LEGACY_GUEST_RECIPES_KEY = 'cupboard_guest_recipes_v2';
@@ -239,6 +251,9 @@ function RecipeBoxApp() {
   const [selectedNotebookId, setSelectedNotebookId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('newest');
+
+  const [recentRecipeIds, setRecentRecipeIds] = useState<string[]>([]);
+  const [mealPlan, setMealPlan] = useState<MealPlan>({});
 
   const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(() => getHashRoute().recipeId);
   const [incomingShareId, setIncomingShareId] = useState<string | null>(() => getHashRoute().shareId);
@@ -768,6 +783,8 @@ function RecipeBoxApp() {
     const sorted = [...list];
     if (sortBy === 'quickest') {
       sorted.sort((a, b) => a.prepMinutes + a.cookMinutes - (b.prepMinutes + b.cookMinutes));
+    } else if (sortBy === 'oldest') {
+      sorted.sort((a, b) => (a.createdAt || a.updatedAt || 0) - (b.createdAt || b.updatedAt || 0));
     } else if (sortBy === 'title') {
       sorted.sort((a, b) => a.title.localeCompare(b.title));
     } else if (sortBy === 'most-cooked') {
@@ -777,6 +794,92 @@ function RecipeBoxApp() {
     }
     return sorted;
   }, [activeRecipes, activeTab, selectedNotebookId, selectedCategory, searchQuery, sortBy]);
+
+  // Scoped local persistence for Recently Viewed recipes & Weekly Meal Plan
+  const storageScope = user?.uid || 'guest';
+  const recentStorageKey = `cupboard_recent_recipes_v1_${storageScope}`;
+  const mealPlanStorageKey = `cupboard_meal_plan_v1_${storageScope}`;
+
+  useEffect(() => {
+    try {
+      const rawRecent = localStorage.getItem(recentStorageKey);
+      const parsedRecent = rawRecent ? JSON.parse(rawRecent) : [];
+      setRecentRecipeIds(
+        Array.isArray(parsedRecent)
+          ? parsedRecent.filter((id): id is string => typeof id === 'string').slice(0, 6)
+          : []
+      );
+    } catch {
+      setRecentRecipeIds([]);
+    }
+
+    try {
+      const rawPlan = localStorage.getItem(mealPlanStorageKey);
+      const parsedPlan = rawPlan ? JSON.parse(rawPlan) : {};
+      setMealPlan(parsedPlan && typeof parsedPlan === 'object' && !Array.isArray(parsedPlan) ? parsedPlan : {});
+    } catch {
+      setMealPlan({});
+    }
+  }, [recentStorageKey, mealPlanStorageKey]);
+
+  useEffect(() => {
+    if (!selectedRecipeId) return;
+    setRecentRecipeIds((prev) => {
+      const next = [selectedRecipeId, ...prev.filter((id) => id !== selectedRecipeId)].slice(0, 6);
+      try {
+        localStorage.setItem(recentStorageKey, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  }, [selectedRecipeId, recentStorageKey]);
+
+  const recentRecipes = useMemo(() => {
+    const byId = new Map(activeRecipes.map((r) => [r.id, r]));
+    return recentRecipeIds
+      .map((id) => byId.get(id))
+      .filter((r): r is Recipe => Boolean(r))
+      .slice(0, 5);
+  }, [recentRecipeIds, activeRecipes]);
+
+  const persistMealPlan = (updater: (prev: MealPlan) => MealPlan) => {
+    setMealPlan((prev) => {
+      const next = updater(prev);
+      try {
+        localStorage.setItem(mealPlanStorageKey, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  const handleAssignMealSlot = (day: WeekDay, slot: MealSlot, recipeId: string) => {
+    persistMealPlan((prev) => ({ ...prev, [`${day}:${slot}`]: recipeId }));
+    showToast(`Added to ${day} ${slot}.`);
+  };
+
+  const handleRemoveMealSlot = (day: WeekDay, slot: MealSlot) => {
+    persistMealPlan((prev) => {
+      const next = { ...prev };
+      delete next[`${day}:${slot}`];
+      return next;
+    });
+  };
+
+  const handleClearMealWeek = () => {
+    persistMealPlan(() => ({}));
+  };
+
+  const handleClearRecent = () => {
+    setRecentRecipeIds([]);
+    try {
+      localStorage.removeItem(recentStorageKey);
+    } catch {
+      // Ignore
+    }
+  };
 
   const selectedRecipe = useMemo(
     () => activeRecipes.find((r) => r.id === selectedRecipeId) ?? null,
@@ -1341,6 +1444,52 @@ function RecipeBoxApp() {
     }
   };
 
+  const handleUpdateRecipeNotes = async (recipe: Recipe, notes: string) => {
+    const cleanNotes = notes.trim().slice(0, BLUEPRINT_LIMITS.notesMax);
+    if (!cloudEnabled || !uid) {
+      setGuestRecipes((prev) =>
+        prev.map((r) =>
+          r.id === recipe.id ? { ...r, notes: cleanNotes, updatedAt: Date.now() } : r
+        )
+      );
+      showToast('Kitchen notes saved.');
+      return;
+    }
+
+    const path = `users/${uid}/recipes/${recipe.id}`;
+    try {
+      // Include allowed editable fields so the update matches strict Firestore rules
+      await updateDoc(doc(db, 'users', uid, 'recipes', recipe.id), {
+        title: recipe.title,
+        subtitle: recipe.subtitle,
+        category: recipe.category,
+        prepMinutes: recipe.prepMinutes,
+        cookMinutes: recipe.cookMinutes,
+        servings: recipe.servings,
+        difficulty: recipe.difficulty,
+        photoKey: recipe.photoKey,
+        photoUrl: recipe.photoUrl,
+        cardTone: recipe.cardTone,
+        ingredients: recipe.ingredients,
+        steps: recipe.steps,
+        notes: cleanNotes,
+        source: recipe.source,
+        collectionId: recipe.collectionId || '',
+        isFavorite: Boolean(recipe.isFavorite),
+        updatedAt: serverTimestamp(),
+      });
+      showToast('Kitchen notes saved.');
+    } catch (error) {
+      reportCloudError(
+        error,
+        OperationType.UPDATE,
+        path,
+        'Could not save kitchen notes right now.',
+        true
+      );
+    }
+  };
+
   // ---------- Notebooks CRUD ----------
   const handleCreateNotebook = async (data: {
     name: string;
@@ -1461,50 +1610,85 @@ function RecipeBoxApp() {
     }
   };
 
-  const handleAddIngredientsToGroceries = async (items: string[], recipeTitle: string): Promise<number> => {
-    const seenLabels = new Set(
-      activeGroceries
-        .filter((g) => !g.checked)
-        .map((g) => g.label.trim().toLowerCase())
-    );
-    const uniqueItems: string[] = [];
-    for (const raw of items) {
-      const clean = raw.trim().slice(0, BLUEPRINT_LIMITS.groceryLabelMax);
-      const key = clean.toLowerCase();
-      if (!clean || seenLabels.has(key)) continue;
-      seenLabels.add(key);
-      uniqueItems.push(clean);
-      if (uniqueItems.length >= 40) break;
+  const handleAddIngredientsToGroceries = async (
+    items: string[],
+    recipeTitle: string
+  ): Promise<{ addedCount: number; mergedCount: number }> => {
+    const incoming = items
+      .map((label) => ({ label: label.trim(), recipeTitle }))
+      .filter((entry) => Boolean(entry.label));
+
+    return applySmartGroceryMerge(incoming);
+  };
+
+  const applySmartGroceryMerge = async (
+    incoming: { label: string; recipeTitle: string }[]
+  ): Promise<{ addedCount: number; mergedCount: number }> => {
+    const unchecked = activeGroceries.filter((g) => !g.checked);
+    const { updates, creates, mergedCount } = computeGroceryMerge(unchecked, incoming);
+
+    if (updates.length === 0 && creates.length === 0) {
+      showToast('Those ingredients are already on your market list.');
+      return { addedCount: 0, mergedCount: 0 };
     }
 
-    if (uniqueItems.length === 0) {
-      showToast('Those ingredients are already on your market list.');
-      return 0;
-    }
+    const formatSummary = (added: number, merged: number) => {
+      const parts: string[] = [];
+      if (added > 0) parts.push(`Added ${added} ${added === 1 ? 'item' : 'items'}`);
+      if (merged > 0) {
+        parts.push(
+          `${parts.length > 0 ? 'and merged' : 'Merged'} ${merged} ${
+            merged === 1 ? 'duplicate' : 'duplicates'
+          }`
+        );
+      }
+      return `${parts.join(' ')} on your market list.`;
+    };
 
     if (!cloudEnabled || !uid) {
       const now = Date.now();
-      const created: GroceryItem[] = uniqueItems.map((label, idx) => ({
+      const updateMap = new Map(updates.map((u) => [u.item.id, u]));
+      const created: GroceryItem[] = creates.map((entry, idx) => ({
         id: makeDocId(`gro${idx}`),
         ownerId: 'local',
-        label,
-        recipeTitle: recipeTitle.slice(0, 100),
+        label: entry.label,
+        recipeTitle: entry.recipeTitle.slice(0, 100),
         checked: false,
         createdAt: now - idx,
         updatedAt: now - idx,
       }));
-      setGuestGroceries((prev) => [...created, ...prev]);
-      showToast(`Added ${created.length} ${created.length === 1 ? 'item' : 'items'} to your market list.`);
-      return created.length;
+      setGuestGroceries((prev) => [
+        ...created,
+        ...prev.map((g) => {
+          const patch = updateMap.get(g.id);
+          if (!patch) return g;
+          return {
+            ...g,
+            label: patch.nextLabel,
+            recipeTitle: patch.nextRecipeTitle,
+            updatedAt: now,
+          };
+        }),
+      ]);
+      showToast(formatSummary(created.length, mergedCount));
+      return { addedCount: created.length, mergedCount };
     }
 
     const batch = writeBatch(db);
-    uniqueItems.forEach((label) => {
+    updates.forEach((patch) => {
+      batch.update(doc(db, 'users', uid, 'groceries', patch.item.id), {
+        label: patch.nextLabel,
+        recipeTitle: patch.nextRecipeTitle,
+        checked: Boolean(patch.item.checked),
+        updatedAt: serverTimestamp(),
+      });
+    });
+    creates.forEach((entry) => {
       const id = makeDocId('gro');
       batch.set(doc(db, 'users', uid, 'groceries', id), {
         ownerId: uid,
-        label,
-        recipeTitle: recipeTitle.slice(0, 100),
+        label: entry.label,
+        recipeTitle: entry.recipeTitle.slice(0, 100),
         checked: false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -1512,8 +1696,8 @@ function RecipeBoxApp() {
     });
     try {
       await batch.commit();
-      showToast(`Added ${uniqueItems.length} ${uniqueItems.length === 1 ? 'item' : 'items'} to your market list.`);
-      return uniqueItems.length;
+      showToast(formatSummary(creates.length, mergedCount));
+      return { addedCount: creates.length, mergedCount };
     } catch (error) {
       reportCloudError(
         error,
@@ -1522,8 +1706,23 @@ function RecipeBoxApp() {
         'Could not update your market list right now.',
         true
       );
-      return 0;
+      return { addedCount: 0, mergedCount: 0 };
     }
+  };
+
+  const handleSendWeekToGroceries = async (
+    plannedRecipes: Recipe[]
+  ): Promise<{ addedCount: number; mergedCount: number }> => {
+    const incoming: { label: string; recipeTitle: string }[] = [];
+    for (const r of plannedRecipes) {
+      for (const ing of r.ingredients) {
+        const line = formatIngredientLine(ing, 1).trim();
+        if (line) {
+          incoming.push({ label: line, recipeTitle: r.title });
+        }
+      }
+    }
+    return applySmartGroceryMerge(incoming);
   };
 
   const handleUpdateGroceryItem = async (item: GroceryItem, nextLabel: string) => {
@@ -1891,6 +2090,7 @@ function RecipeBoxApp() {
             onToggleFavorite={handleToggleFavorite}
             onMarkCooked={handleMarkCooked}
             onAssignNotebook={handleAssignNotebook}
+            onUpdateNotes={handleUpdateRecipeNotes}
             onAddIngredientsToGroceries={handleAddIngredientsToGroceries}
           />
         ) : (
@@ -2044,6 +2244,7 @@ function RecipeBoxApp() {
                           className="min-h-[42px] px-3 rounded-xl bg-milk border border-walnut-line text-sm text-espresso cursor-pointer"
                         >
                           <option value="newest">Newest first</option>
+                          <option value="oldest">Oldest first</option>
                           <option value="quickest">Cooking time (quickest)</option>
                           <option value="most-cooked">Most cooked</option>
                           <option value="title">Recipe name (A–Z)</option>
@@ -2078,6 +2279,56 @@ function RecipeBoxApp() {
                       );
                     })}
                   </div>
+                  {/* Quiet Recently Viewed Strip (editorial single row, only when not filtering) */}
+                  {activeTab === 'recipes' &&
+                    !selectedNotebookId &&
+                    !searchQuery &&
+                    selectedCategory === 'All' &&
+                    recentRecipes.length > 0 && (
+                      <div className="pt-3 border-t border-walnut-line/70 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-display-soft text-sm text-umber">
+                            Recently opened
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleClearRecent}
+                            className="text-muted hover:text-espresso underline underline-offset-4 cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pb-1">
+                          {recentRecipes.map((rec) => (
+                            <button
+                              key={rec.id}
+                              type="button"
+                              onClick={() => setSelectedRecipeId(rec.id)}
+                              className="group flex items-center gap-2.5 pr-3.5 p-1.5 rounded-xl bg-milk border border-walnut-line hover:border-caramel/50 transition-colors shrink-0 cursor-pointer"
+                            >
+                              <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0">
+                                <RecipePhoto
+                                  title={rec.title}
+                                  category={rec.category}
+                                  photoKey={rec.photoKey}
+                                  photoUrl={rec.photoUrl}
+                                  cardTone={rec.cardTone}
+                                  aspectClassName="aspect-square"
+                                />
+                              </div>
+                              <div className="text-left min-w-0 max-w-[160px]">
+                                <div className="text-xs font-semibold text-espresso group-hover:text-roast transition-colors truncate">
+                                  {rec.title}
+                                </div>
+                                <div className="text-[11px] text-muted tabular-nums truncate">
+                                  {formatMinutes((rec.prepMinutes || 0) + (rec.cookMinutes || 0))}
+                                </div>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                 </section>
 
                 {/* Recipe Photo Card Grid */}
@@ -2202,6 +2453,19 @@ function RecipeBoxApp() {
                   setSelectedCategory('All');
                   setActiveTab('recipes');
                 }}
+              />
+            )}
+
+            {/* ---------- WEEKLY MEAL PLANNER VIEW ---------- */}
+            {activeTab === 'planner' && (
+              <MealPlannerView
+                recipes={activeRecipes}
+                mealPlan={mealPlan}
+                onAssignSlot={handleAssignMealSlot}
+                onRemoveSlot={handleRemoveMealSlot}
+                onClearWeek={handleClearMealWeek}
+                onOpenRecipe={(r) => setSelectedRecipeId(r.id)}
+                onSendWeekToGroceries={handleSendWeekToGroceries}
               />
             )}
 

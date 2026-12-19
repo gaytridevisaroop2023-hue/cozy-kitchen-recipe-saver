@@ -19,7 +19,10 @@ interface SharedRecipeViewProps {
   shareUrl: string;
   onBack: () => void;
   onSaveCopy: (recipe: SharedRecipe) => Promise<void>;
-  onAddIngredientsToGroceries: (items: string[], recipeTitle: string) => Promise<number>;
+  onAddIngredientsToGroceries: (
+    items: string[],
+    recipeTitle: string
+  ) => Promise<{ addedCount: number; mergedCount: number }>;
 }
 
 export function SharedRecipeView({
@@ -84,12 +87,21 @@ export function SharedRecipeView({
 
     setAddingGroceries(true);
     try {
-      const addedCount = await onAddIngredientsToGroceries(unchecked, recipe.title);
-      setGroceryFeedback(
-        addedCount === 0
-          ? 'All unchecked ingredients are already on your market list.'
-          : `Added ${addedCount} ${addedCount === 1 ? 'item' : 'items'} to your market list.`
-      );
+      const { addedCount, mergedCount } = await onAddIngredientsToGroceries(unchecked, recipe.title);
+      if (addedCount === 0 && mergedCount === 0) {
+        setGroceryFeedback('All unchecked ingredients are already on your market list.');
+      } else {
+        const parts: string[] = [];
+        if (addedCount > 0) parts.push(`Added ${addedCount} ${addedCount === 1 ? 'item' : 'items'}`);
+        if (mergedCount > 0) {
+          parts.push(
+            `${parts.length > 0 ? 'and merged' : 'Merged'} ${mergedCount} ${
+              mergedCount === 1 ? 'duplicate' : 'duplicates'
+            }`
+          );
+        }
+        setGroceryFeedback(`${parts.join(' ')} on your market list.`);
+      }
     } catch {
       setGroceryFeedback('Could not update your market list right now.');
     } finally {

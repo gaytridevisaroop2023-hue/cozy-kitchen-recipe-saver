@@ -20,7 +20,36 @@ export type CardTone = 'oat' | 'sage' | 'honey' | 'cocoa' | 'berry' | 'linen';
 
 export type UnitSystem = 'us' | 'metric';
 
-export type ActiveTab = 'recipes' | 'favorites' | 'notebooks' | 'groceries';
+export type ActiveTab = 'recipes' | 'favorites' | 'notebooks' | 'planner' | 'groceries';
+
+export type MealSlot = 'breakfast' | 'lunch' | 'dinner';
+
+export type WeekDay =
+  | 'Monday'
+  | 'Tuesday'
+  | 'Wednesday'
+  | 'Thursday'
+  | 'Friday'
+  | 'Saturday'
+  | 'Sunday';
+
+export type MealPlan = Record<string, string>;
+
+export const WEEK_DAYS: WeekDay[] = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+
+export const MEAL_SLOTS: { id: MealSlot; label: string }[] = [
+  { id: 'breakfast', label: 'Breakfast' },
+  { id: 'lunch', label: 'Lunch' },
+  { id: 'dinner', label: 'Dinner' },
+];
 
 export interface Ingredient {
   amount: string;

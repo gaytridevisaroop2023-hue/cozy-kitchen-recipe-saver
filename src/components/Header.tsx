@@ -13,6 +13,7 @@ const NAV_ITEMS: { id: ActiveTab; label: string }[] = [
   { id: 'recipes', label: 'Recipes' },
   { id: 'favorites', label: 'Favourites' },
   { id: 'notebooks', label: 'Shelves' },
+  { id: 'planner', label: 'Meal Plan' },
   { id: 'groceries', label: 'Market List' },
 ];
 

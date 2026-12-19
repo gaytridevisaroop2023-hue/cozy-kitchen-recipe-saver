@@ -72,6 +72,15 @@ const KNOWN_UNIT_ALIASES: Record<string, string> = {
   pinch: 'pinch',
 };
 
+const UNICODE_FRACTIONS: Record<string, number> = {
+  '¼': 0.25,
+  '½': 0.5,
+  '¾': 0.75,
+  '⅓': 1 / 3,
+  '⅔': 2 / 3,
+  '⅛': 0.125,
+};
+
 export interface ParsedGroceryItem {
   quantity: string;
   unit: string;
@@ -87,9 +96,9 @@ export function parseGroceryLabel(label: string): ParsedGroceryItem {
   const trimmed = label.trim();
   if (!trimmed) return { quantity: '', unit: '', name: '' };
 
-  // Match leading quantity (integer, decimal, simple fraction, mixed fraction, or unicode fraction)
+  // Match leading quantity (integer, decimal, simple/mixed fraction, or unicode fraction)
   const qtyMatch = trimmed.match(
-    /^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛])\s+(.+)$/
+    /^(\d+\s+\d+\/\d+|\d+\/\d+|\d+\s*[¼½¾⅓⅔⅛]|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛])\s+(.+)$/
   );
   if (!qtyMatch) {
     return { quantity: '', unit: '', name: trimmed };
@@ -113,6 +122,256 @@ export function parseGroceryLabel(label: string): ParsedGroceryItem {
   }
 
   return { quantity, unit: '', name: rest };
+}
+
+export function parseQuantityValue(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (UNICODE_FRACTIONS[trimmed] !== undefined) {
+    return UNICODE_FRACTIONS[trimmed];
+  }
+  const mixedUnicode = trimmed.match(/^(\d+)\s*([¼½¾⅓⅔⅛])$/);
+  if (mixedUnicode) {
+    return Number(mixedUnicode[1]) + UNICODE_FRACTIONS[mixedUnicode[2]];
+  }
+  const mixed = trimmed.match(/^(\d+)\s+(\d+)\/(\d+)$/);
+  if (mixed) {
+    const den = Number(mixed[3]);
+    return den > 0 ? Number(mixed[1]) + Number(mixed[2]) / den : null;
+  }
+  const frac = trimmed.match(/^(\d+)\/(\d+)$/);
+  if (frac) {
+    const den = Number(frac[2]);
+    return den > 0 ? Number(frac[1]) / den : null;
+  }
+  const num = Number(trimmed);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+export function formatQuantityValue(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '';
+  const rounded = Math.round(value * 100) / 100;
+  const whole = Math.floor(rounded);
+  const rem = rounded - whole;
+
+  const fractions: [number, string][] = [
+    [0.25, '1/4'],
+    [1 / 3, '1/3'],
+    [0.5, '1/2'],
+    [2 / 3, '2/3'],
+    [0.75, '3/4'],
+  ];
+
+  if (rem < 0.04) return String(whole);
+  if (rem > 0.96) return String(whole + 1);
+  for (const [val, label] of fractions) {
+    if (Math.abs(rem - val) < 0.06) {
+      return whole > 0 ? `${whole} ${label}` : label;
+    }
+  }
+  return rounded % 1 === 0 ? String(rounded) : String(Number(rounded.toFixed(2)));
+}
+
+export function normalizeIngredientKey(name: string): string {
+  let clean = name.toLowerCase().trim();
+  // Drop trailing prep notes after a comma (e.g. "tomatoes, finely chopped")
+  const commaIdx = clean.indexOf(',');
+  if (commaIdx > 2) {
+    clean = clean.slice(0, commaIdx);
+  }
+  // Drop parenthetical hints (e.g. "(optional)")
+  clean = clean.replace(/\([^)]*\)/g, '');
+  clean = clean.replace(/\b(fresh|ripe|medium|large|small|finely|chopped|sliced|diced|peeled)\b/g, ' ');
+  clean = clean.replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+
+  // Simple singularization for common produce/pantry staples
+  const words = clean.split(' ').filter(Boolean);
+  if (words.length > 0) {
+    const last = words[words.length - 1];
+    const singularMap: Record<string, string> = {
+      tomatoes: 'tomato',
+      potatoes: 'potato',
+      onions: 'onion',
+      carrots: 'carrot',
+      chillies: 'chilli',
+      chilies: 'chilli',
+      chiles: 'chilli',
+      cloves: 'clove',
+      eggs: 'egg',
+      leaves: 'leaf',
+      lemons: 'lemon',
+      peppers: 'pepper',
+      scallions: 'scallion',
+    };
+    words[words.length - 1] = singularMap[last] ?? last;
+  }
+  return words.join(' ');
+}
+
+function tryCombineQuantities(
+  aQty: string,
+  aUnit: string,
+  bQty: string,
+  bUnit: string
+): { quantity: string; unit: string } | null {
+  const aVal = parseQuantityValue(aQty);
+  const bVal = parseQuantityValue(bQty);
+  if (aVal === null || bVal === null) return null;
+
+  const ua = aUnit.toLowerCase();
+  const ub = bUnit.toLowerCase();
+
+  if (ua === ub) {
+    return { quantity: formatQuantityValue(aVal + bVal), unit: aUnit };
+  }
+
+  // Compatible metric weight conversion (g <-> kg)
+  if ((ua === 'g' && ub === 'kg') || (ua === 'kg' && ub === 'g')) {
+    const grams = (ua === 'kg' ? aVal * 1000 : aVal) + (ub === 'kg' ? bVal * 1000 : bVal);
+    if (grams >= 1000) {
+      return { quantity: formatQuantityValue(grams / 1000), unit: 'kg' };
+    }
+    return { quantity: formatQuantityValue(grams), unit: 'g' };
+  }
+
+  // Compatible metric volume conversion (ml <-> l)
+  if ((ua === 'ml' && ub === 'l') || (ua === 'l' && ub === 'ml')) {
+    const ml = (ua === 'l' ? aVal * 1000 : aVal) + (ub === 'l' ? bVal * 1000 : bVal);
+    if (ml >= 1000) {
+      return { quantity: formatQuantityValue(ml / 1000), unit: 'l' };
+    }
+    return { quantity: formatQuantityValue(ml), unit: 'ml' };
+  }
+
+  return null;
+}
+
+function mergeRecipeTitles(existing: string, incoming: string): string {
+  const parts = existing
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const cleanIncoming = incoming.trim();
+  if (cleanIncoming && !parts.some((p) => p.toLowerCase() === cleanIncoming.toLowerCase())) {
+    parts.push(cleanIncoming);
+  }
+  return parts.join(', ').slice(0, 100);
+}
+
+export interface GroceryMergeResult {
+  updates: { item: GroceryItem; nextLabel: string; nextRecipeTitle: string }[];
+  creates: { label: string; recipeTitle: string }[];
+  mergedCount: number;
+  skippedCount: number;
+}
+
+export function computeGroceryMerge(
+  existingUnchecked: GroceryItem[],
+  incoming: { label: string; recipeTitle: string }[]
+): GroceryMergeResult {
+  type WorkingSlot = {
+    sourceItem?: GroceryItem;
+    parsed: ParsedGroceryItem;
+    key: string;
+    label: string;
+    recipeTitle: string;
+    dirty: boolean;
+  };
+
+  const slots: WorkingSlot[] = existingUnchecked.map((item) => {
+    const parsed = parseGroceryLabel(item.label);
+    return {
+      sourceItem: item,
+      parsed,
+      key: normalizeIngredientKey(parsed.name),
+      label: item.label,
+      recipeTitle: item.recipeTitle,
+      dirty: false,
+    };
+  });
+
+  let mergedCount = 0;
+  let skippedCount = 0;
+
+  for (const raw of incoming) {
+    const cleanLabel = raw.label.trim().slice(0, BLUEPRINT_LIMITS.groceryLabelMax);
+    if (!cleanLabel) continue;
+
+    const parsed = parseGroceryLabel(cleanLabel);
+    const key = normalizeIngredientKey(parsed.name);
+
+    // 1. Exact text duplicate -> skip cleanly (avoid doubling identical line)
+    const exactMatch = slots.find(
+      (s) => s.label.trim().toLowerCase() === cleanLabel.toLowerCase()
+    );
+    if (exactMatch) {
+      const nextRecipeTitle = mergeRecipeTitles(exactMatch.recipeTitle, raw.recipeTitle);
+      if (nextRecipeTitle !== exactMatch.recipeTitle) {
+        exactMatch.recipeTitle = nextRecipeTitle;
+        exactMatch.dirty = true;
+      }
+      skippedCount += 1;
+      continue;
+    }
+
+    // 2. Same normalized ingredient with compatible unit & numeric qty -> merge quantities
+    let merged = false;
+    if (key) {
+      for (const slot of slots) {
+        if (slot.key !== key) continue;
+        const combined = tryCombineQuantities(
+          slot.parsed.quantity,
+          slot.parsed.unit,
+          parsed.quantity,
+          parsed.unit
+        );
+        if (combined) {
+          const bestName =
+            slot.parsed.name.length <= parsed.name.length ? slot.parsed.name : parsed.name;
+          const nextLabel = formatGroceryLabel(combined.quantity, combined.unit, bestName);
+          slot.parsed = { quantity: combined.quantity, unit: combined.unit, name: bestName };
+          slot.label = nextLabel;
+          slot.recipeTitle = mergeRecipeTitles(slot.recipeTitle, raw.recipeTitle);
+          slot.dirty = true;
+          mergedCount += 1;
+          merged = true;
+          break;
+        }
+      }
+    }
+
+    if (!merged) {
+      slots.push({
+        parsed,
+        key,
+        label: cleanLabel,
+        recipeTitle: raw.recipeTitle.slice(0, 100),
+        dirty: true,
+      });
+    }
+  }
+
+  const updates: GroceryMergeResult['updates'] = [];
+  const creates: GroceryMergeResult['creates'] = [];
+
+  for (const slot of slots) {
+    if (slot.sourceItem) {
+      if (slot.dirty) {
+        updates.push({
+          item: slot.sourceItem,
+          nextLabel: slot.label,
+          nextRecipeTitle: slot.recipeTitle,
+        });
+      }
+    } else if (creates.length < 40) {
+      creates.push({
+        label: slot.label,
+        recipeTitle: slot.recipeTitle,
+      });
+    }
+  }
+
+  return { updates, creates, mergedCount, skippedCount };
 }
 
 export interface StarterGroceryDef {

@@ -31,7 +31,11 @@ interface RecipeDetailViewProps {
   onToggleFavorite: (recipe: Recipe) => void;
   onMarkCooked: (recipe: Recipe) => void;
   onAssignNotebook: (recipe: Recipe, collectionId: string) => void;
-  onAddIngredientsToGroceries: (items: string[], recipeTitle: string) => Promise<number>;
+  onUpdateNotes: (recipe: Recipe, notes: string) => Promise<void>;
+  onAddIngredientsToGroceries: (
+    items: string[],
+    recipeTitle: string
+  ) => Promise<{ addedCount: number; mergedCount: number }>;
 }
 
 const TIMER_PRESETS = [5, 10, 15, 25, 45];
@@ -68,6 +72,7 @@ export function RecipeDetailView({
   onToggleFavorite,
   onMarkCooked,
   onAssignNotebook,
+  onUpdateNotes,
   onAddIngredientsToGroceries,
 }: RecipeDetailViewProps) {
   const [targetServings, setTargetServings] = useState(recipe.servings);
@@ -77,6 +82,11 @@ export function RecipeDetailView({
   const [deleting, setDeleting] = useState(false);
   const [groceryFeedback, setGroceryFeedback] = useState<string | null>(null);
   const [addingGroceries, setAddingGroceries] = useState(false);
+
+  const [editingNotes, setEditingNotes] = useState(false);
+  const [notesDraft, setNotesDraft] = useState(recipe.notes || '');
+  const [savingNotes, setSavingNotes] = useState(false);
+  const [notesError, setNotesError] = useState<string | null>(null);
 
   const [timerSecondsLeft, setTimerSecondsLeft] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
@@ -89,8 +99,11 @@ export function RecipeDetailView({
     setDoneSteps({});
     setConfirmDelete(false);
     setGroceryFeedback(null);
+    setEditingNotes(false);
+    setNotesDraft(recipe.notes || '');
+    setNotesError(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [recipe.id, recipe.servings]);
+  }, [recipe.id, recipe.servings, recipe.notes]);
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -142,18 +155,38 @@ export function RecipeDetailView({
 
     setAddingGroceries(true);
     try {
-      const addedCount = await onAddIngredientsToGroceries(unchecked, recipe.title);
-      if (addedCount === 0) {
+      const { addedCount, mergedCount } = await onAddIngredientsToGroceries(unchecked, recipe.title);
+      if (addedCount === 0 && mergedCount === 0) {
         setGroceryFeedback('All unchecked ingredients are already on your market list.');
       } else {
-        setGroceryFeedback(
-          `Added ${addedCount} ${addedCount === 1 ? 'item' : 'items'} to your market list.`
-        );
+        const parts: string[] = [];
+        if (addedCount > 0) parts.push(`Added ${addedCount} ${addedCount === 1 ? 'item' : 'items'}`);
+        if (mergedCount > 0) {
+          parts.push(
+            `${parts.length > 0 ? 'and merged' : 'Merged'} ${mergedCount} ${
+              mergedCount === 1 ? 'duplicate' : 'duplicates'
+            }`
+          );
+        }
+        setGroceryFeedback(`${parts.join(' ')} on your market list.`);
       }
     } catch {
       setGroceryFeedback('Could not update your market list right now.');
     } finally {
       setAddingGroceries(false);
+    }
+  };
+
+  const handleSaveNotes = async () => {
+    setSavingNotes(true);
+    setNotesError(null);
+    try {
+      await onUpdateNotes(recipe, notesDraft.trim().slice(0, 1200));
+      setEditingNotes(false);
+    } catch {
+      setNotesError('Could not save notes right now. Please try again.');
+    } finally {
+      setSavingNotes(false);
     }
   };
 
@@ -602,16 +635,75 @@ export function RecipeDetailView({
               })}
             </ol>
 
-            {recipe.notes && (
-              <div className="mt-8 p-5 rounded-2xl bg-cream border border-walnut-line">
-                <div className="font-display-soft text-base font-medium text-roast mb-1.5">
+            {/* Editable Kitchen Notes */}
+            <div className="mt-8 p-5 rounded-2xl bg-cream border border-walnut-line space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-display-soft text-base font-medium text-roast">
                   Notes from the kitchen
                 </div>
+                {!editingNotes && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotesDraft(recipe.notes || '');
+                      setNotesError(null);
+                      setEditingNotes(true);
+                    }}
+                    className="no-print text-xs font-medium text-umber hover:text-espresso underline underline-offset-4 cursor-pointer"
+                  >
+                    {recipe.notes ? 'Edit notes' : 'Add a note'}
+                  </button>
+                )}
+              </div>
+
+              {editingNotes ? (
+                <div className="no-print space-y-2.5">
+                  <textarea
+                    rows={4}
+                    maxLength={1200}
+                    value={notesDraft}
+                    onChange={(e) => setNotesDraft(e.target.value)}
+                    placeholder="Jot down spice tweaks, substitutions, or serving ideas..."
+                    aria-label="Kitchen notes"
+                    className="w-full p-3 rounded-xl bg-milk border border-walnut-line text-sm text-espresso placeholder:text-muted leading-relaxed resize-y"
+                  />
+                  {notesError && (
+                    <p role="alert" className="text-xs text-[#8F2D24] font-medium">
+                      {notesError}
+                    </p>
+                  )}
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotesDraft(recipe.notes || '');
+                        setNotesError(null);
+                        setEditingNotes(false);
+                      }}
+                      className="min-h-[36px] px-3.5 rounded-xl bg-oat hover:bg-beige text-espresso text-xs font-medium cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingNotes}
+                      onClick={handleSaveNotes}
+                      className="min-h-[36px] px-4 rounded-xl bg-espresso-btn hover:bg-espresso-hover text-milk text-xs font-medium cursor-pointer disabled:opacity-60"
+                    >
+                      {savingNotes ? 'Saving...' : 'Save note'}
+                    </button>
+                  </div>
+                </div>
+              ) : recipe.notes ? (
                 <p className="text-[14.5px] leading-relaxed text-umber whitespace-pre-wrap">
                   {recipe.notes}
                 </p>
-              </div>
-            )}
+              ) : (
+                <p className="text-sm text-muted italic">
+                  No kitchen notes yet—add your own tweaks, spice levels, or serving ideas.
+                </p>
+              )}
+            </div>
 
             {/* Delete / Edit Footer */}
             <div className="no-print mt-auto pt-8">
