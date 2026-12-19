@@ -74,7 +74,6 @@ import {
 } from './lib/share';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
-import { DashboardStats } from './components/DashboardStats';
 import { RecipeCard } from './components/RecipeCard';
 import { RecipeDetailView } from './components/RecipeDetailView';
 import { RecipeEditorModal } from './components/RecipeEditorModal';
@@ -1590,7 +1589,7 @@ function RecipeBoxApp() {
         favoritesCount={totalFavorites}
       />
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-7 pb-24 md:pb-16 space-y-8">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-7 pb-16 space-y-8">
         {/* Warm Greeting & Sync Ribbon */}
         <div className="no-print flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-walnut-line/75 text-xs sm:text-[13px]">
           <div className="text-umber flex items-center gap-2 min-w-0">
@@ -1836,19 +1835,6 @@ function RecipeBoxApp() {
                         </div>
                       </div>
                     </section>
-
-                    {/* Home Dashboard Statistics & Category Balance Bar */}
-                    <DashboardStats
-                      recipes={activeRecipes}
-                      selectedCategory={selectedCategory}
-                      onSelectCategory={(cat) => {
-                        setSelectedCategory(cat);
-                        if (cat !== 'All') {
-                          document.getElementById('recipe-shelf')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                        }
-                      }}
-                      onOpenFavorites={() => setActiveTab('favorites')}
-                    />
                   </>
                 )}
 
@@ -1877,7 +1863,7 @@ function RecipeBoxApp() {
                 )}
 
                 {/* Search, Sort & Category Filter Toolbar */}
-                <section id="recipe-shelf" className="space-y-4 scroll-mt-20">
+                <section id="recipe-shelf" className="space-y-4 scroll-mt-28 md:scroll-mt-20">
                   <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
                     <div className="relative flex-1 max-w-md">
                       <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1902,11 +1888,13 @@ function RecipeBoxApp() {
                     </div>
 
                     <div className="flex items-center justify-between md:justify-end gap-3 shrink-0">
-                      {(searchQuery || selectedCategory !== 'All') && (
-                        <span className="text-xs text-muted tabular-nums">
-                          {visibleRecipes.length} {visibleRecipes.length === 1 ? 'match' : 'matches'}
-                        </span>
-                      )}
+                      <span className="text-xs text-muted tabular-nums">
+                        {searchQuery || selectedCategory !== 'All'
+                          ? `${visibleRecipes.length} ${visibleRecipes.length === 1 ? 'match' : 'matches'}`
+                          : `${activeRecipes.length} ${activeRecipes.length === 1 ? 'recipe' : 'recipes'}${
+                              totalFavorites > 0 ? ` · ${totalFavorites} saved` : ''
+                            }`}
+                      </span>
                       <div className="flex items-center gap-2">
                         <label htmlFor="sort-recipes" className="text-xs text-muted whitespace-nowrap">
                           Show
@@ -2094,8 +2082,8 @@ function RecipeBoxApp() {
       </main>
 
       {/* Quiet Footer */}
-      <footer className="hidden md:block border-t border-walnut-line bg-cream py-8 mt-auto">
-        <div className="max-w-7xl mx-auto px-6 lg:px-8 flex items-center justify-between text-xs text-muted">
+      <footer className="border-t border-walnut-line bg-cream py-7 sm:py-8 mt-auto">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-muted">
           <span className="font-display text-sm text-espresso font-medium">
             Cupboard &amp; Crumb
           </span>
@@ -2160,7 +2148,7 @@ function RecipeBoxApp() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-espresso text-milk text-xs sm:text-sm font-medium shadow-lg whitespace-nowrap max-w-[92vw] truncate animate-fade-up"
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-espresso text-milk text-xs sm:text-sm font-medium shadow-lg whitespace-nowrap max-w-[92vw] truncate animate-fade-up"
         >
           {toast}
         </div>

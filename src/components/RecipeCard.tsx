@@ -46,41 +46,27 @@ export function RecipeCard({
           />
         </button>
 
-        {/* Quick Actions Overlay */}
-        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onEdit(recipe);
-            }}
-            aria-label={`Edit ${recipe.title}`}
-            className="min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center backdrop-blur-md bg-espresso/32 text-milk opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 hover:bg-milk/95 hover:text-espresso transition-[opacity,background-color,color] cursor-pointer"
-          >
-            <Pencil className="w-3.5 h-3.5" strokeWidth={1.9} />
-          </button>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleFavorite(recipe);
-            }}
-            aria-label={recipe.isFavorite ? 'Remove from favourites' : 'Save to favourites'}
-            aria-pressed={recipe.isFavorite}
-            className={`min-h-[40px] min-w-[40px] sm:min-h-[38px] sm:min-w-[38px] rounded-full flex items-center justify-center backdrop-blur-md transition-[background-color,color,transform] active:scale-95 cursor-pointer ${
-              recipe.isFavorite
-                ? 'bg-milk/95 text-roast shadow-sm'
-                : 'bg-espresso/32 text-milk hover:bg-milk/95 hover:text-espresso'
-            }`}
-          >
-            <Heart
-              className="w-4 h-4"
-              fill={recipe.isFavorite ? 'currentColor' : 'none'}
-              strokeWidth={1.9}
-            />
-          </button>
-        </div>
+        {/* Single Heart Toggle on Photo */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleFavorite(recipe);
+          }}
+          aria-label={recipe.isFavorite ? 'Remove from favourites' : 'Save to favourites'}
+          aria-pressed={recipe.isFavorite}
+          className={`absolute top-2.5 right-2.5 min-h-[40px] min-w-[40px] sm:min-h-[38px] sm:min-w-[38px] rounded-full flex items-center justify-center backdrop-blur-md transition-[background-color,color,transform] active:scale-95 cursor-pointer ${
+            recipe.isFavorite
+              ? 'bg-milk/95 text-roast shadow-sm'
+              : 'bg-espresso/32 text-milk hover:bg-milk/95 hover:text-espresso'
+          }`}
+        >
+          <Heart
+            className="w-4 h-4"
+            fill={recipe.isFavorite ? 'currentColor' : 'none'}
+            strokeWidth={1.9}
+          />
+        </button>
       </div>
 
       {/* Card Body */}
@@ -112,22 +98,35 @@ export function RecipeCard({
             {recipe.subtitle}
           </p>
         )}
-
-        <div className="mt-auto pt-3 border-t border-walnut-line/65 flex items-center justify-between gap-2 text-xs text-muted">
-          <span className="truncate tabular-nums">
-            Serves {recipe.servings} · {friendlyEffort(totalMinutes, recipe.difficulty)}
-          </span>
-          {recipe.timesCooked > 0 ? (
-            <span className="text-sage font-medium whitespace-nowrap shrink-0">
-              Made {recipe.timesCooked} {recipe.timesCooked === 1 ? 'time' : 'times'}
-            </span>
-          ) : recipe.source ? (
-            <span className="font-display-soft text-[12.5px] text-umber/80 truncate max-w-[140px]">
-              {recipe.source}
-            </span>
-          ) : null}
-        </div>
       </button>
+
+      {/* Card Footer */}
+      <div className="mt-auto mx-2.5 pt-3 border-t border-walnut-line/65 flex items-center justify-between gap-2 text-xs text-muted">
+        <button
+          type="button"
+          onClick={() => onOpen(recipe)}
+          className="text-left truncate tabular-nums hover:text-espresso transition-colors cursor-pointer"
+        >
+          Serves {recipe.servings} · {friendlyEffort(totalMinutes, recipe.difficulty)}
+          {recipe.timesCooked > 0 && (
+            <span className="ml-1.5 text-sage font-medium">
+              · Made {recipe.timesCooked}×
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onEdit(recipe);
+          }}
+          aria-label={`Edit ${recipe.title}`}
+          className="inline-flex items-center gap-1 text-umber hover:text-roast transition-colors shrink-0 cursor-pointer whitespace-nowrap py-0.5 px-1 -mr-1 rounded-md"
+        >
+          <Pencil className="w-3 h-3" strokeWidth={1.9} />
+          <span>Edit</span>
+        </button>
+      </div>
     </article>
   );
 }
