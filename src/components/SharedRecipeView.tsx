@@ -9,7 +9,7 @@ import {
   Printer,
   ShoppingBasket,
 } from 'lucide-react';
-import type { SharedRecipe } from '../types/recipe';
+import { formatDifficultyLabel, type SharedRecipe } from '../types/recipe';
 import { formatIngredientLine, formatMinutes, scaleAmount } from '../lib/scaling';
 import { copyToClipboard } from '../lib/share';
 import { RecipePhoto } from './RecipePhoto';
@@ -38,7 +38,9 @@ export function SharedRecipeView({
   const [copied, setCopied] = useState(false);
   const [savingCopy, setSavingCopy] = useState(false);
   const [savedCopy, setSavedCopy] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [groceryFeedback, setGroceryFeedback] = useState<string | null>(null);
+  const [groceryIsError, setGroceryIsError] = useState(false);
   const [addingGroceries, setAddingGroceries] = useState(false);
 
   useEffect(() => {
@@ -46,7 +48,9 @@ export function SharedRecipeView({
     setCheckedIngredients({});
     setDoneSteps({});
     setSavedCopy(false);
+    setSaveError(null);
     setGroceryFeedback(null);
+    setGroceryIsError(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [recipe.shareId, recipe.title, recipe.servings]);
 
@@ -65,10 +69,13 @@ export function SharedRecipeView({
   };
 
   const handleSaveCopy = async () => {
+    setSaveError(null);
     setSavingCopy(true);
     try {
       await onSaveCopy(recipe);
       setSavedCopy(true);
+    } catch {
+      setSaveError('Could not save a copy right now. Please try again.');
     } finally {
       setSavingCopy(false);
     }
@@ -81,10 +88,12 @@ export function SharedRecipeView({
       .filter(Boolean);
 
     if (unchecked.length === 0) {
+      setGroceryIsError(false);
       setGroceryFeedback('Every ingredient is already checked off.');
       return;
     }
 
+    setGroceryIsError(false);
     setAddingGroceries(true);
     try {
       const { addedCount, mergedCount } = await onAddIngredientsToGroceries(unchecked, recipe.title);
@@ -103,6 +112,7 @@ export function SharedRecipeView({
         setGroceryFeedback(`${parts.join(' ')} on your market list.`);
       }
     } catch {
+      setGroceryIsError(true);
       setGroceryFeedback('Could not update your market list right now.');
     } finally {
       setAddingGroceries(false);
@@ -154,6 +164,15 @@ export function SharedRecipeView({
         </div>
       </div>
 
+      {saveError && (
+        <div
+          role="alert"
+          className="no-print px-4 py-2.5 rounded-xl bg-[#F8E9E6] text-[#7A241C] text-xs border border-[#EBCBC5]"
+        >
+          {saveError}
+        </div>
+      )}
+
       {/* Main Editorial Spread */}
       <div className="bg-milk border border-walnut-line rounded-3xl overflow-hidden shadow-[0_14px_38px_-24px_rgba(42,30,22,0.2)] print-reset">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch border-b border-walnut-line">
@@ -174,7 +193,7 @@ export function SharedRecipeView({
           <div className="lg:col-span-6 p-6 sm:p-9 lg:p-11 flex flex-col justify-center bg-milk">
             <div className="font-display-soft text-sm text-roast mb-2">
               {recipe.authorName ? `Shared by ${recipe.authorName} · ` : 'Shared recipe · '}
-              {recipe.category} · {recipe.difficulty}
+              {recipe.category} · {formatDifficultyLabel(recipe.difficulty)}
               {recipe.source ? ` · ${recipe.source}` : ''}
             </div>
 
@@ -328,7 +347,12 @@ export function SharedRecipeView({
             </button>
 
             {groceryFeedback && (
-              <p className="no-print text-xs text-sage font-medium text-center">
+              <p
+                role={groceryIsError ? 'alert' : 'status'}
+                className={`no-print text-xs font-medium text-center ${
+                  groceryIsError ? 'text-[#8F2D24]' : 'text-sage'
+                }`}
+              >
                 {groceryFeedback}
               </p>
             )}

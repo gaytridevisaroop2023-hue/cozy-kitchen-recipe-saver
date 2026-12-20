@@ -87,6 +87,7 @@ export function RecipeDetailView({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [groceryFeedback, setGroceryFeedback] = useState<string | null>(null);
+  const [groceryIsError, setGroceryIsError] = useState(false);
   const [addingGroceries, setAddingGroceries] = useState(false);
   const [cookingModeOpen, setCookingModeOpen] = useState(false);
 
@@ -113,6 +114,7 @@ export function RecipeDetailView({
     setDoneSteps({});
     setConfirmDelete(false);
     setGroceryFeedback(null);
+    setGroceryIsError(false);
     setCookingModeOpen(false);
     setPantryQuery(initialPantryQuery);
     setEditingNotes(false);
@@ -181,6 +183,7 @@ export function RecipeDetailView({
       .filter(Boolean);
 
     if (itemsToSend.length === 0) {
+      setGroceryIsError(false);
       setGroceryFeedback(
         hasPantryCheck
           ? 'You already have all the listed ingredients.'
@@ -189,6 +192,7 @@ export function RecipeDetailView({
       return;
     }
 
+    setGroceryIsError(false);
     setAddingGroceries(true);
     try {
       const { addedCount, mergedCount } = await onAddIngredientsToGroceries(itemsToSend, recipe.title);
@@ -207,6 +211,7 @@ export function RecipeDetailView({
         setGroceryFeedback(`${parts.join(' ')} on your market list.`);
       }
     } catch {
+      setGroceryIsError(true);
       setGroceryFeedback('Could not update your market list right now.');
     } finally {
       setAddingGroceries(false);
@@ -589,7 +594,12 @@ export function RecipeDetailView({
               </button>
 
               {groceryFeedback && (
-                <p className="no-print mt-2.5 text-xs text-sage font-medium text-center">
+                <p
+                  role={groceryIsError ? 'alert' : 'status'}
+                  className={`no-print mt-2.5 text-xs font-medium text-center ${
+                    groceryIsError ? 'text-[#8F2D24]' : 'text-sage'
+                  }`}
+                >
                   {groceryFeedback}
                 </p>
               )}
