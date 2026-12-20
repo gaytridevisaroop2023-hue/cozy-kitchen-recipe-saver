@@ -107,6 +107,7 @@ type SortOption = 'newest' | 'oldest' | 'quickest' | 'title' | 'most-cooked';
 
 const GUEST_RECIPES_KEY = 'cupboard_guest_recipes_v3';
 const LEGACY_GUEST_RECIPES_KEY = 'cupboard_guest_recipes_v2';
+const GUEST_STARTER_BACKFILL_KEY = 'cupboard_starters_added_v4';
 const GUEST_NOTEBOOKS_KEY = 'cupboard_guest_notebooks_v2';
 const GUEST_GROCERIES_KEY = 'cupboard_guest_groceries_v3';
 const LEGACY_GUEST_GROCERIES_KEY = 'cupboard_guest_groceries_v2';
@@ -134,7 +135,7 @@ function loadGuestRecipes(): Recipe[] {
         const starterPhotoById = Object.fromEntries(
           STARTER_RECIPES.map((s) => [s.id, s.photoKey])
         );
-        return parsed.map((r) => {
+        const hydrated = parsed.map((r) => {
           const fallbackKey =
             r &&
             typeof r.id === 'string' &&
@@ -150,6 +151,28 @@ function loadGuestRecipes(): Recipe[] {
             isStarter: false,
           };
         });
+
+        // One-time non-destructive backfill for newly added homemade starters
+        if (!localStorage.getItem(GUEST_STARTER_BACKFILL_KEY)) {
+          const existingIds = new Set(hydrated.map((r) => r.id));
+          const existingTitles = new Set(
+            hydrated.map((r) => String(r.title || '').trim().toLowerCase())
+          );
+          const newStarters = buildGuestStarterRecipes()
+            .filter(
+              (s) =>
+                !existingIds.has(s.id) &&
+                !existingTitles.has(s.title.trim().toLowerCase())
+            )
+            .map((s) => ({ ...s, isStarter: false }));
+          localStorage.setItem(GUEST_STARTER_BACKFILL_KEY, '1');
+          if (newStarters.length > 0) {
+            const combined = [...newStarters, ...hydrated];
+            localStorage.setItem(GUEST_RECIPES_KEY, JSON.stringify(combined));
+            return combined;
+          }
+        }
+        return hydrated;
       }
     }
     const starters = buildGuestStarterRecipes().map((r) => ({ ...r, isStarter: false }));
@@ -1047,6 +1070,71 @@ function RecipeBoxApp() {
         OperationType.WRITE,
         `users/${uid}/recipes`,
         'Could not add starter recipes right now.'
+      );
+    } finally {
+      setSeedingStarters(false);
+    }
+  };
+
+  const missingCloudStarters = useMemo(() => {
+    if (!cloudEnabled || cloudRecipes.length === 0) return [];
+    const existingIds = new Set(cloudRecipes.map((r) => r.id));
+    const existingTitles = new Set(cloudRecipes.map((r) => r.title.trim().toLowerCase()));
+    const latestThree = new Set([
+      'starter-vegetable-chowmein',
+      'starter-palak-paneer',
+      'starter-masala-khichdi',
+    ]);
+    return STARTER_RECIPES.filter(
+      (s) =>
+        latestThree.has(s.id) &&
+        !existingIds.has(s.id) &&
+        !existingTitles.has(s.title.trim().toLowerCase())
+    );
+  }, [cloudEnabled, cloudRecipes]);
+
+  const handleAddMissingStarters = async () => {
+    if (!uid || !cloudEnabled || seedingStarters || missingCloudStarters.length === 0) return;
+    setSeedingStarters(true);
+    const batch = writeBatch(db);
+    try {
+      for (const starter of missingCloudStarters) {
+        const ref = doc(db, 'users', uid, 'recipes', starter.id);
+        batch.set(ref, {
+          ownerId: uid,
+          title: starter.title,
+          subtitle: starter.subtitle,
+          category: starter.category,
+          prepMinutes: starter.prepMinutes,
+          cookMinutes: starter.cookMinutes,
+          servings: starter.servings,
+          difficulty: starter.difficulty,
+          photoKey: starter.photoKey,
+          photoUrl: starter.photoUrl,
+          cardTone: starter.cardTone,
+          ingredients: starter.ingredients,
+          steps: starter.steps,
+          notes: starter.notes,
+          source: starter.source,
+          collectionId: '',
+          isFavorite: starter.isFavorite,
+          timesCooked: 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      showToast(
+        `Added ${missingCloudStarters.length} new homemade ${
+          missingCloudStarters.length === 1 ? 'recipe' : 'recipes'
+        } to your cloud box.`
+      );
+    } catch (error) {
+      reportCloudError(
+        error,
+        OperationType.WRITE,
+        `users/${uid}/recipes`,
+        'Could not add the new recipes right now.'
       );
     } finally {
       setSeedingStarters(false);
@@ -2251,6 +2339,20 @@ function RecipeBoxApp() {
                             >
                               <BookOpen className="w-3.5 h-3.5" />
                               {seedingStarters ? 'Adding...' : `Add ${STARTER_RECIPES.length} homemade recipes`}
+                            </button>
+                          )}
+
+                          {cloudEnabled && missingCloudStarters.length > 0 && (
+                            <button
+                              type="button"
+                              disabled={seedingStarters}
+                              onClick={handleAddMissingStarters}
+                              className="inline-flex items-center gap-1.5 font-medium text-roast hover:text-espresso transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              {seedingStarters
+                                ? 'Adding...'
+                                : `Add ${missingCloudStarters.length} new dishes`}
                             </button>
                           )}
 

@@ -428,7 +428,15 @@ const PANTRY_SYNONYMS: Record<string, string[]> = {
   mince: ['keema'],
   noodle: ['chowmein', 'noodles'],
   noodles: ['chowmein', 'noodle'],
+  chowmein: ['chowein', 'noodles', 'noodle'],
+  chowein: ['chowmein', 'noodles', 'noodle'],
   pasta: ['penne', 'spaghetti'],
+  palak: ['spinach', 'palakh'],
+  palakh: ['palak', 'spinach'],
+  spinach: ['palak'],
+  khichdi: ['khichri', 'khidchdi'],
+  khidchdi: ['khichdi', 'khichri'],
+  khichri: ['khichdi'],
 };
 
 export function parsePantryTerms(raw: string): string[] {
@@ -489,6 +497,16 @@ export function matchRecipeIngredients(
     for (const syn of PANTRY_SYNONYMS[lower] || []) candidates.add(syn);
     if (norm) {
       for (const syn of PANTRY_SYNONYMS[norm] || []) candidates.add(syn);
+    }
+
+    // Word-level synonym fallback for multi-word queries (e.g. "palakh paneer", "masala khidchdi")
+    const words = lower.split(/\s+/).filter(Boolean);
+    if (words.length > 1) {
+      const replaced = words.map((w) => {
+        const synList = PANTRY_SYNONYMS[w];
+        return synList?.[0] || w;
+      });
+      candidates.add(replaced.join(' '));
     }
 
     const hit = Array.from(candidates).some(
