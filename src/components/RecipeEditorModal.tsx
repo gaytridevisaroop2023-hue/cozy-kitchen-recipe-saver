@@ -4,6 +4,7 @@ import {
   CARD_TONES,
   RECIPE_CATEGORIES,
   RECIPE_DIFFICULTIES,
+  formatDifficultyLabel,
   type CardTone,
   type Ingredient,
   type Recipe,
@@ -69,7 +70,7 @@ export function RecipeEditorModal({
   const [servings, setServings] = useState(String(initialRecipe?.servings ?? 4));
   const [source, setSource] = useState(initialRecipe?.source ?? '');
   const [collectionId, setCollectionId] = useState(initialRecipe?.collectionId ?? '');
-  const [photoKey, setPhotoKey] = useState(initialRecipe?.photoKey ?? 'cinnamon_brioche');
+  const [photoKey, setPhotoKey] = useState(initialRecipe?.photoKey ?? 'aloo_sabzi');
   const [photoUrl, setPhotoUrl] = useState(initialRecipe?.photoUrl ?? '');
   const [cardTone, setCardTone] = useState<CardTone>(initialRecipe?.cardTone ?? 'oat');
   const [ingredients, setIngredients] = useState<Ingredient[]>(
@@ -215,7 +216,11 @@ export function RecipeEditorModal({
         {/* Scrollable Form Fields */}
         <div ref={editorScrollRef} className="flex-1 overflow-y-auto px-5 sm:px-7 py-6 space-y-6">
           {error && (
-            <div className="p-3.5 rounded-xl bg-[#F8E9E6] text-[#7A241C] text-sm border border-[#EBCBC5]">
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="p-3.5 rounded-xl bg-[#F8E9E6] text-[#7A241C] text-sm border border-[#EBCBC5]"
+            >
               {error}
             </div>
           )}
@@ -284,7 +289,7 @@ export function RecipeEditorModal({
                 >
                   {RECIPE_DIFFICULTIES.map((d) => (
                     <option key={d} value={d}>
-                      {d}
+                      {formatDifficultyLabel(d)}
                     </option>
                   ))}
                 </select>

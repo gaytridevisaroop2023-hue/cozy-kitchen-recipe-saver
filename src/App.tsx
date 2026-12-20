@@ -2418,6 +2418,8 @@ function RecipeBoxApp() {
                           <img
                             src={HERO_IMAGE_PATH}
                             alt="Warm sunlit wooden cafe table with sourdough toast, oat latte, figs, and a handwritten recipe card"
+                            fetchPriority="high"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />

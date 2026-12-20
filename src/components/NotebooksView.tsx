@@ -26,13 +26,20 @@ export function NotebooksView({
   const [tone, setTone] = useState<CardTone>('oat');
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+
+  const handleCloseForm = () => {
+    setShowForm(false);
+    setError(null);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) {
-      setError('Give your notebook a name first.');
+      setError('Give your shelf a name first.');
       return;
     }
     setError(null);
@@ -48,7 +55,7 @@ export function NotebooksView({
       setTone('oat');
       setShowForm(false);
     } catch {
-      setError('Could not create that notebook right now.');
+      setError('Could not create that shelf right now. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -76,24 +83,44 @@ export function NotebooksView({
         </button>
       </div>
 
+      {listError && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-xl bg-[#F8E9E6] text-[#7A241C] text-xs sm:text-sm border border-[#EBCBC5]"
+        >
+          {listError}
+        </div>
+      )}
+
       {showForm && (
         <form
           onSubmit={handleSubmit}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') handleCloseForm();
+          }}
           className="p-5 sm:p-6 rounded-2xl bg-milk border border-walnut-line space-y-4 max-w-xl"
         >
-          {error && <p className="text-xs text-[#8F2D24] font-medium">{error}</p>}
+          {error && (
+            <p role="alert" className="text-xs text-[#8F2D24] font-medium">
+              {error}
+            </p>
+          )}
 
           <div>
             <label htmlFor="nb-name" className="block text-xs font-semibold text-espresso mb-1.5">
-              Notebook name *
+              Shelf name *
             </label>
             <input
               id="nb-name"
               type="text"
               required
+              autoFocus
               maxLength={BLUEPRINT_LIMITS.collectionNameMax}
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (error) setError(null);
+              }}
               placeholder="e.g., Sunday Mornings"
               className="w-full min-h-[44px] px-3.5 rounded-xl bg-cream border border-walnut-line text-sm text-espresso placeholder:text-muted"
             />
@@ -115,13 +142,14 @@ export function NotebooksView({
           </div>
 
           <div className="flex items-center justify-between flex-wrap gap-3">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2" role="group" aria-label="Cover tone">
               <span className="text-xs text-muted mr-1">Cover tone</span>
               {CARD_TONES.map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   aria-label={t.label}
+                  aria-pressed={tone === t.id}
                   onClick={() => setTone(t.id)}
                   className={`w-6 h-6 rounded-full border transition-transform cursor-pointer ${
                     tone === t.id ? 'border-espresso scale-110 ring-2 ring-espresso/20' : 'border-walnut-line'
@@ -136,7 +164,7 @@ export function NotebooksView({
               disabled={saving}
               className="min-h-[42px] px-5 rounded-xl bg-espresso-btn text-milk text-sm font-medium hover:bg-espresso-hover cursor-pointer disabled:opacity-60"
             >
-              {saving ? 'Creating...' : 'Create notebook'}
+              {saving ? 'Creating...' : 'Create shelf'}
             </button>
           </div>
         </form>
@@ -172,13 +200,22 @@ export function NotebooksView({
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
+                          disabled={deletingId === nb.id}
                           onClick={async () => {
-                            await onDeleteNotebook(nb);
-                            setConfirmDeleteId(null);
+                            setListError(null);
+                            setDeletingId(nb.id);
+                            try {
+                              await onDeleteNotebook(nb);
+                              setConfirmDeleteId(null);
+                            } catch {
+                              setListError('Could not delete that shelf right now. Please try again.');
+                            } finally {
+                              setDeletingId(null);
+                            }
                           }}
-                          className="min-h-[30px] px-2.5 rounded-lg bg-[#8F2D24] text-milk text-[11px] font-medium hover:opacity-90 cursor-pointer"
+                          className="min-h-[30px] px-2.5 rounded-lg bg-[#8F2D24] text-milk text-[11px] font-medium hover:opacity-90 cursor-pointer disabled:opacity-60"
                         >
-                          Delete
+                          {deletingId === nb.id ? 'Deleting...' : 'Delete'}
                         </button>
                         <button
                           type="button"
@@ -221,7 +258,7 @@ export function NotebooksView({
                   onClick={() => onOpenNotebook(nb.id)}
                   className={`mt-5 text-xs font-semibold underline underline-offset-4 self-start cursor-pointer ${toneStyle.text}`}
                 >
-                  Browse notebook
+                  Browse shelf
                 </button>
               </div>
             );

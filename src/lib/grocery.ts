@@ -514,7 +514,17 @@ export function matchRecipeIngredients(
         cand &&
         (rawHaystack.includes(cand) || normalizedHaystack.includes(cand))
     );
-    if (hit) {
+    const allWordsHit =
+      !hit &&
+      words.length > 1 &&
+      words.every((w) => {
+        const wNorm = normalizeIngredientKey(w) || w;
+        const wSyns = PANTRY_SYNONYMS[w] || [];
+        return [w, wNorm, ...wSyns].some(
+          (cand) => cand && (rawHaystack.includes(cand) || normalizedHaystack.includes(cand))
+        );
+      });
+    if (hit || allWordsHit) {
       matchedTerms.push(term);
     }
   }
