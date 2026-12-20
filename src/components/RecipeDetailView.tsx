@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChefHat,
   Heart,
   Minus,
   Pause,
@@ -15,15 +16,19 @@ import {
   ShoppingBasket,
   Timer,
   Trash2,
+  X,
 } from 'lucide-react';
 import { formatDifficultyLabel, type Recipe, type RecipeCollection } from '../types/recipe';
 import { formatIngredientLine, formatMinutes, scaleAmount } from '../lib/scaling';
+import { analyzeRecipeIngredients, parsePantryTerms } from '../lib/grocery';
 import { RecipePhoto } from './RecipePhoto';
+import { CookingModeModal } from './CookingModeModal';
 
 interface RecipeDetailViewProps {
   recipe: Recipe;
   notebooks: RecipeCollection[];
   isShared?: boolean;
+  initialPantryQuery?: string;
   onBack: () => void;
   onEdit: (recipe: Recipe) => void;
   onShare: (recipe: Recipe) => void;
@@ -65,6 +70,7 @@ export function RecipeDetailView({
   recipe,
   notebooks,
   isShared = false,
+  initialPantryQuery = '',
   onBack,
   onEdit,
   onShare,
@@ -82,6 +88,14 @@ export function RecipeDetailView({
   const [deleting, setDeleting] = useState(false);
   const [groceryFeedback, setGroceryFeedback] = useState<string | null>(null);
   const [addingGroceries, setAddingGroceries] = useState(false);
+  const [cookingModeOpen, setCookingModeOpen] = useState(false);
+
+  const [pantryQuery, setPantryQuery] = useState(initialPantryQuery);
+  const pantryTerms = parsePantryTerms(pantryQuery);
+  const pantryAnalysis = analyzeRecipeIngredients(recipe, pantryTerms);
+  const hasPantryCheck = pantryTerms.length > 0;
+  const matchedIdxSet = new Set(pantryAnalysis.matchedIngredientIndexes);
+  const missingIdxSet = new Set(pantryAnalysis.missingIngredientIndexes);
 
   const [editingNotes, setEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState(recipe.notes || '');
@@ -99,11 +113,13 @@ export function RecipeDetailView({
     setDoneSteps({});
     setConfirmDelete(false);
     setGroceryFeedback(null);
+    setCookingModeOpen(false);
+    setPantryQuery(initialPantryQuery);
     setEditingNotes(false);
     setNotesDraft(recipe.notes || '');
     setNotesError(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [recipe.id, recipe.servings, recipe.notes]);
+  }, [recipe.id, recipe.servings, recipe.notes, initialPantryQuery]);
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -143,19 +159,27 @@ export function RecipeDetailView({
   };
 
   const handleAddToGroceries = async () => {
-    const unchecked = recipe.ingredients
-      .filter((_, idx) => !checkedIngredients[idx])
+    const itemsToSend = recipe.ingredients
+      .filter((_, idx) => {
+        if (checkedIngredients[idx]) return false;
+        if (hasPantryCheck && matchedIdxSet.has(idx)) return false;
+        return true;
+      })
       .map((ing) => formatIngredientLine(ing, factor))
       .filter(Boolean);
 
-    if (unchecked.length === 0) {
-      setGroceryFeedback('Every ingredient is already checked off.');
+    if (itemsToSend.length === 0) {
+      setGroceryFeedback(
+        hasPantryCheck
+          ? 'You already have all the listed ingredients.'
+          : 'Every ingredient is already checked off.'
+      );
       return;
     }
 
     setAddingGroceries(true);
     try {
-      const { addedCount, mergedCount } = await onAddIngredientsToGroceries(unchecked, recipe.title);
+      const { addedCount, mergedCount } = await onAddIngredientsToGroceries(itemsToSend, recipe.title);
       if (addedCount === 0 && mergedCount === 0) {
         setGroceryFeedback('All unchecked ingredients are already on your market list.');
       } else {
@@ -332,6 +356,15 @@ export function RecipeDetailView({
             <div className="no-print flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
+                onClick={() => setCookingModeOpen(true)}
+                className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-espresso-btn hover:bg-espresso-hover text-milk text-sm font-medium transition-colors cursor-pointer"
+              >
+                <ChefHat className="w-4 h-4" />
+                <span>Start Cooking Mode</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => onMarkCooked(recipe)}
                 className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-sage text-milk text-sm font-medium hover:opacity-92 transition-opacity cursor-pointer"
               >
@@ -423,12 +456,63 @@ export function RecipeDetailView({
                 })}
               </div>
 
+              {/* Check Pantry Highlight Input */}
+              <div className="no-print mb-4 p-3 rounded-xl bg-cream border border-walnut-line space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <label htmlFor="detail-pantry-check" className="font-medium text-espresso">
+                    Check ingredients you already have
+                  </label>
+                  {hasPantryCheck && (
+                    <span className="tabular-nums text-muted">
+                      <span className="font-semibold text-sage">
+                        {pantryAnalysis.matchedIngredientIndexes.length} have
+                      </span>
+                      {' · '}
+                      <span className="font-semibold text-roast">
+                        {pantryAnalysis.missingIngredientIndexes.length} missing
+                      </span>
+                    </span>
+                  )}
+                </div>
+                <div className="relative">
+                  <input
+                    id="detail-pantry-check"
+                    type="text"
+                    value={pantryQuery}
+                    onChange={(e) => setPantryQuery(e.target.value)}
+                    placeholder="e.g. potatoes, tomatoes, onions..."
+                    className="w-full min-h-[38px] pl-3 pr-8 rounded-lg bg-milk border border-walnut-line text-xs text-espresso placeholder:text-muted"
+                  />
+                  {pantryQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setPantryQuery('')}
+                      aria-label="Clear pantry check"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-muted hover:text-espresso cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <ul className="divide-y divide-walnut-line/70 border-y border-walnut-line/70 mb-5">
                 {recipe.ingredients.map((ing, idx) => {
                   const checked = Boolean(checkedIngredients[idx]);
                   const amt = scaleAmount(ing.amount, factor);
+                  const isHave = hasPantryCheck && matchedIdxSet.has(idx);
+                  const isMissing = hasPantryCheck && missingIdxSet.has(idx);
                   return (
-                    <li key={idx}>
+                    <li
+                      key={idx}
+                      className={
+                        isHave
+                          ? 'bg-sage-soft/45 -mx-2 px-2'
+                          : isMissing
+                            ? 'bg-roast-soft/45 -mx-2 px-2'
+                            : ''
+                      }
+                    >
                       <button
                         type="button"
                         aria-pressed={checked}
@@ -447,7 +531,7 @@ export function RecipeDetailView({
                           {checked && <Check className="w-3.5 h-3.5" strokeWidth={2.5} />}
                         </span>
                         <span
-                          className={`text-[14.5px] leading-snug ${
+                          className={`flex-1 min-w-0 text-[14.5px] leading-snug ${
                             checked ? 'line-through text-muted' : 'text-espresso'
                           }`}
                         >
@@ -458,6 +542,16 @@ export function RecipeDetailView({
                           )}
                           <span>{ing.name}</span>
                         </span>
+                        {isHave && (
+                          <span className="no-print shrink-0 self-center text-[11px] font-medium text-sage">
+                            Have
+                          </span>
+                        )}
+                        {isMissing && !checked && (
+                          <span className="no-print shrink-0 self-center text-[11px] font-medium text-roast">
+                            Missing
+                          </span>
+                        )}
                       </button>
                     </li>
                   );
@@ -472,7 +566,13 @@ export function RecipeDetailView({
               >
                 <ShoppingBasket className="w-4 h-4 text-roast" />
                 <span>
-                  {addingGroceries ? 'Tucking into your list...' : 'Put missing items on market list'}
+                  {addingGroceries
+                    ? 'Tucking into your list...'
+                    : hasPantryCheck
+                      ? pantryAnalysis.missingIngredientIndexes.filter((i) => !checkedIngredients[i]).length > 0
+                        ? `Add ${pantryAnalysis.missingIngredientIndexes.filter((i) => !checkedIngredients[i]).length} missing to Market List`
+                        : 'All ingredients ready'
+                      : 'Put missing items on Market List'}
                 </span>
               </button>
 
@@ -576,18 +676,28 @@ export function RecipeDetailView({
 
           {/* Right: Cooking Instructions + Notes */}
           <div className="lg:col-span-7 flex flex-col">
-            <div className="flex items-end justify-between gap-4 mb-2">
+            <div className="flex flex-wrap items-end justify-between gap-3 mb-2">
               <div>
                 <h2 className="font-display text-2xl font-semibold text-espresso">
                   Cooking Instructions
                 </h2>
                 <p className="no-print text-xs text-muted mt-0.5">
-                  Tap any step as you finish it to track your progress.
+                  Tap any step as you finish it, or launch guided Cooking Mode.
                 </p>
               </div>
-              <span className="no-print text-xs font-medium text-umber tabular-nums whitespace-nowrap">
-                {completedStepCount} of {recipe.steps.length} done
-              </span>
+              <div className="no-print flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setCookingModeOpen(true)}
+                  className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-lg bg-oat hover:bg-beige text-espresso text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <ChefHat className="w-3.5 h-3.5 text-roast" />
+                  <span>Cooking Mode</span>
+                </button>
+                <span className="text-xs font-medium text-umber tabular-nums whitespace-nowrap">
+                  {completedStepCount} of {recipe.steps.length} done
+                </span>
+              </div>
             </div>
 
             {/* Step Progress Bar */}
@@ -751,6 +861,18 @@ export function RecipeDetailView({
           </div>
         </div>
       </div>
+
+      {cookingModeOpen && (
+        <CookingModeModal
+          recipe={recipe}
+          targetServings={targetServings}
+          onClose={() => setCookingModeOpen(false)}
+          onComplete={() => {
+            setCookingModeOpen(false);
+            onMarkCooked(recipe);
+          }}
+        />
+      )}
     </article>
   );
 }

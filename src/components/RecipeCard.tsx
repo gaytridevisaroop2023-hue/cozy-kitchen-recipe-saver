@@ -1,12 +1,26 @@
-import { Heart, Pencil } from 'lucide-react';
+import { useState } from 'react';
+import { Check, Heart, Pencil, ShoppingBasket } from 'lucide-react';
 import { formatDifficultyLabel, type Recipe } from '../types/recipe';
 import { formatMinutes } from '../lib/scaling';
 import { RecipePhoto } from './RecipePhoto';
+
+export interface CardMatchSummary {
+  haveCount: number;
+  totalCount: number;
+  missingCount: number;
+  missingPreview: string;
+  missingLines: string[];
+}
 
 interface RecipeCardProps {
   recipe: Recipe;
   notebookName?: string;
   matchedLabel?: string;
+  matchSummary?: CardMatchSummary;
+  onAddMissingToGroceries?: (
+    items: string[],
+    recipeTitle: string
+  ) => Promise<{ addedCount: number; mergedCount: number }>;
   onOpen: (recipe: Recipe) => void;
   onEdit: (recipe: Recipe) => void;
   onToggleFavorite: (recipe: Recipe) => void;
@@ -20,11 +34,30 @@ export function RecipeCard({
   recipe,
   notebookName,
   matchedLabel,
+  matchSummary,
+  onAddMissingToGroceries,
   onOpen,
   onEdit,
   onToggleFavorite,
 }: RecipeCardProps) {
   const totalMinutes = (recipe.prepMinutes || 0) + (recipe.cookMinutes || 0);
+  const [addingMissing, setAddingMissing] = useState(false);
+  const [addedMissing, setAddedMissing] = useState(false);
+
+  const handleAddMissing = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!matchSummary || !onAddMissingToGroceries || matchSummary.missingLines.length === 0) {
+      return;
+    }
+    setAddingMissing(true);
+    try {
+      await onAddMissingToGroceries(matchSummary.missingLines, recipe.title);
+      setAddedMissing(true);
+      window.setTimeout(() => setAddedMissing(false), 2600);
+    } finally {
+      setAddingMissing(false);
+    }
+  };
 
   return (
     <article className="group flex flex-col h-full bg-milk border border-walnut-line/90 rounded-[22px] p-2.5 pb-4 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-1 hover:border-caramel/45 hover:shadow-[0_16px_34px_-18px_rgba(42,30,22,0.24)] animate-fade-up">
@@ -99,12 +132,64 @@ export function RecipeCard({
           </p>
         )}
 
-        {matchedLabel && (
+        {matchedLabel && !matchSummary && (
           <p className="text-xs font-medium text-sage mb-3 truncate">
             {matchedLabel}
           </p>
         )}
       </button>
+
+      {matchSummary && (
+        <div className="mx-2.5 mb-3 p-2.5 rounded-xl bg-cream border border-walnut-line/80 space-y-2 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-sage tabular-nums">
+              {matchedLabel || `Have ${matchSummary.haveCount} of ${matchSummary.totalCount}`}
+            </span>
+            <span className="text-muted tabular-nums shrink-0">
+              {matchSummary.missingCount === 0
+                ? 'Ready to cook'
+                : `${matchSummary.missingCount} missing`}
+            </span>
+          </div>
+
+          {matchSummary.missingCount > 0 && (
+            <>
+              <p className="text-[11.5px] text-umber leading-snug line-clamp-2">
+                <span className="font-medium text-roast">Missing:</span>{' '}
+                {matchSummary.missingPreview}
+              </p>
+              {onAddMissingToGroceries && (
+                <button
+                  type="button"
+                  disabled={addingMissing}
+                  onClick={handleAddMissing}
+                  className={`w-full inline-flex items-center justify-center gap-1.5 min-h-[34px] px-3 rounded-lg text-[11.5px] font-medium transition-colors cursor-pointer disabled:opacity-60 ${
+                    addedMissing
+                      ? 'bg-sage-soft text-sage'
+                      : 'bg-oat hover:bg-beige text-espresso'
+                  }`}
+                >
+                  {addedMissing ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
+                      <span>Added to Market List</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShoppingBasket className="w-3.5 h-3.5 text-roast" />
+                      <span>
+                        {addingMissing
+                          ? 'Adding...'
+                          : `Add ${matchSummary.missingCount} missing to list`}
+                      </span>
+                    </>
+                  )}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {/* Card Footer */}
       <div className="mt-auto mx-2.5 pt-3 border-t border-walnut-line/65 flex items-center justify-between gap-2 text-xs text-muted">

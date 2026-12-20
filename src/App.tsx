@@ -78,11 +78,12 @@ import {
 } from './lib/scaling';
 import {
   STARTER_GROCERY_ITEMS,
+  analyzeRecipeIngredients,
   buildGuestStarterGroceries,
   computeGroceryMerge,
   formatGroceryLabel,
-  matchRecipeIngredients,
   parsePantryTerms,
+  type RecipeIngredientAnalysis,
 } from './lib/grocery';
 import {
   buildCloudShareUrl,
@@ -92,7 +93,7 @@ import {
 } from './lib/share';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
-import { RecipeCard } from './components/RecipeCard';
+import { RecipeCard, type CardMatchSummary } from './components/RecipeCard';
 import { RecipeDetailView } from './components/RecipeDetailView';
 import { RecipeEditorModal } from './components/RecipeEditorModal';
 import { NotebooksView } from './components/NotebooksView';
@@ -796,16 +797,18 @@ function RecipeBoxApp() {
     [searchQuery]
   );
 
-  const { visibleRecipes, ingredientMatchMap } = useMemo(() => {
+  const { visibleRecipes, ingredientMatchMap, ingredientAnalysisMap } = useMemo(() => {
     const matchMap: Record<string, string[]> = {};
+    const analysisMap: Record<string, RecipeIngredientAnalysis> = {};
     const list = activeRecipes.filter((r) => {
       if (activeTab === 'favorites' && !r.isFavorite) return false;
       if (selectedNotebookId && r.collectionId !== selectedNotebookId) return false;
       if (selectedCategory !== 'All' && r.category !== selectedCategory) return false;
       if (activeSearchTerms.length === 0) return true;
-      const { matchedTerms, score } = matchRecipeIngredients(r, activeSearchTerms);
-      if (score > 0) {
-        matchMap[r.id] = matchedTerms;
+      const analysis = analyzeRecipeIngredients(r, activeSearchTerms);
+      if (analysis.score > 0) {
+        matchMap[r.id] = analysis.matchedTerms;
+        analysisMap[r.id] = analysis;
         return true;
       }
       return false;
@@ -829,13 +832,20 @@ function RecipeBoxApp() {
 
     const sorted = [...list].sort((a, b) => {
       if (activeSearchTerms.length > 0) {
-        const diff = (matchMap[b.id]?.length || 0) - (matchMap[a.id]?.length || 0);
-        if (diff !== 0) return diff;
+        const termDiff = (matchMap[b.id]?.length || 0) - (matchMap[a.id]?.length || 0);
+        if (termDiff !== 0) return termDiff;
+        const pctDiff =
+          (analysisMap[b.id]?.matchPercent || 0) - (analysisMap[a.id]?.matchPercent || 0);
+        if (pctDiff !== 0) return pctDiff;
       }
       return compareBySort(a, b);
     });
 
-    return { visibleRecipes: sorted, ingredientMatchMap: matchMap };
+    return {
+      visibleRecipes: sorted,
+      ingredientMatchMap: matchMap,
+      ingredientAnalysisMap: analysisMap,
+    };
   }, [activeRecipes, activeTab, selectedNotebookId, selectedCategory, activeSearchTerms, sortBy]);
 
   const everydaySuggestions = useMemo(() => {
@@ -2248,6 +2258,7 @@ function RecipeBoxApp() {
             recipe={selectedRecipe}
             notebooks={activeNotebooks}
             isShared={Boolean(sharedBySourceId[selectedRecipe.id])}
+            initialPantryQuery={searchQuery}
             onBack={() => setSelectedRecipeId(null)}
             onEdit={(r) => {
               setEditingRecipe(r);
@@ -2680,55 +2691,69 @@ function RecipeBoxApp() {
                     </div>
                   )}
 
-                  {/* Quiet Recently Viewed Strip (editorial single row, only when not filtering) */}
+                  {/* Recently Viewed Recipes Section (editorial grid, only when not filtering) */}
                   {activeTab === 'recipes' &&
                     !selectedNotebookId &&
                     !searchQuery &&
                     selectedCategory === 'All' &&
                     recentRecipes.length > 0 && (
-                      <div className="pt-3 border-t border-walnut-line/70 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-display-soft text-sm text-umber">
-                            Recently opened
-                          </span>
+                      <section
+                        aria-labelledby="recently-viewed-heading"
+                        className="pt-4 border-t border-walnut-line/70 space-y-3"
+                      >
+                        <div className="flex items-baseline justify-between gap-2">
+                          <div>
+                            <h2
+                              id="recently-viewed-heading"
+                              className="font-display text-lg sm:text-xl font-semibold text-espresso"
+                            >
+                              Recently viewed recipes
+                            </h2>
+                            <p className="text-xs text-muted mt-0.5">
+                              Jump back into dishes you opened recently.
+                            </p>
+                          </div>
                           <button
                             type="button"
                             onClick={handleClearRecent}
-                            className="text-muted hover:text-espresso underline underline-offset-4 cursor-pointer"
+                            className="text-xs text-muted hover:text-espresso underline underline-offset-4 cursor-pointer whitespace-nowrap"
                           >
-                            Clear
+                            Clear history
                           </button>
                         </div>
-                        <div className="flex items-center gap-3 overflow-x-auto no-scrollbar pb-1">
-                          {recentRecipes.map((rec) => (
-                            <button
-                              key={rec.id}
-                              type="button"
-                              onClick={() => setSelectedRecipeId(rec.id)}
-                              className="group flex items-center gap-2.5 pr-3.5 p-1.5 rounded-xl bg-milk border border-walnut-line hover:border-caramel/50 transition-colors shrink-0 cursor-pointer"
-                            >
-                              <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0">
-                                <RecipePhoto
-                                  title={rec.title}
-                                  category={rec.category}
-                                  photoKey={rec.photoKey}
-                                  photoUrl={rec.photoUrl}
-                                  cardTone={rec.cardTone}
-                                  aspectClassName="aspect-square"
-                                />
-                              </div>
-                              <div className="text-left min-w-0 max-w-[160px]">
-                                <div className="text-xs font-semibold text-espresso group-hover:text-roast transition-colors truncate">
-                                  {rec.title}
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+                          {recentRecipes.map((rec) => {
+                            const mins = (rec.prepMinutes || 0) + (rec.cookMinutes || 0);
+                            return (
+                              <button
+                                key={rec.id}
+                                type="button"
+                                onClick={() => setSelectedRecipeId(rec.id)}
+                                className="group text-left p-2 rounded-2xl bg-milk border border-walnut-line/85 hover:border-caramel/50 transition-colors cursor-pointer min-w-0 flex flex-col"
+                              >
+                                <div className="rounded-xl overflow-hidden mb-2 bg-oat">
+                                  <RecipePhoto
+                                    title={rec.title}
+                                    category={rec.category}
+                                    photoKey={rec.photoKey}
+                                    photoUrl={rec.photoUrl}
+                                    cardTone={rec.cardTone}
+                                    aspectClassName="aspect-[4/3]"
+                                  />
                                 </div>
-                                <div className="text-[11px] text-muted tabular-nums truncate">
-                                  {formatMinutes((rec.prepMinutes || 0) + (rec.cookMinutes || 0))}
+                                <div className="px-0.5 min-w-0">
+                                  <div className="font-display text-sm font-semibold text-espresso group-hover:text-roast transition-colors truncate">
+                                    {rec.title}
+                                  </div>
+                                  <div className="text-[11px] text-muted tabular-nums truncate mt-0.5">
+                                    {mins > 0 ? formatMinutes(mins) : 'No cook'} · {formatDifficultyLabel(rec.difficulty)}
+                                  </div>
                                 </div>
-                              </div>
-                            </button>
-                          ))}
+                              </button>
+                            );
+                          })}
                         </div>
-                      </div>
+                      </section>
                     )}
                 </section>
 
@@ -2834,18 +2859,44 @@ function RecipeBoxApp() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                       {shelfRecipes.map((recipe) => {
                         const matched = ingredientMatchMap[recipe.id];
+                        const analysis = ingredientAnalysisMap[recipe.id];
                         const matchedLabel =
                           activeSearchTerms.length > 0 && matched?.length
                             ? activeSearchTerms.length > 1
-                              ? `Matches ${matched.length} of ${activeSearchTerms.length}: ${matched.join(', ')}`
+                              ? `Matches ${matched.length}/${activeSearchTerms.length} searched`
                               : `Contains ${matched[0]}`
                             : undefined;
+
+                        let matchSummary: CardMatchSummary | undefined;
+                        if (activeSearchTerms.length > 0 && analysis) {
+                          const missingItems = analysis.missingIngredientIndexes.map(
+                            (idx) => recipe.ingredients[idx]
+                          );
+                          const previewNames = missingItems
+                            .slice(0, 3)
+                            .map((ing) => ing.name.split(',')[0].trim())
+                            .join(', ');
+                          const extraCount = missingItems.length - 3;
+                          matchSummary = {
+                            haveCount: analysis.matchedIngredientIndexes.length,
+                            totalCount: recipe.ingredients.length,
+                            missingCount: missingItems.length,
+                            missingPreview:
+                              extraCount > 0 ? `${previewNames} (+${extraCount} more)` : previewNames,
+                            missingLines: missingItems
+                              .map((ing) => formatIngredientLine(ing, 1))
+                              .filter(Boolean),
+                          };
+                        }
+
                         return (
                           <RecipeCard
                             key={recipe.id}
                             recipe={recipe}
                             notebookName={recipe.collectionId ? notebookNameMap[recipe.collectionId] : undefined}
                             matchedLabel={matchedLabel}
+                            matchSummary={matchSummary}
+                            onAddMissingToGroceries={handleAddIngredientsToGroceries}
                             onOpen={(r) => setSelectedRecipeId(r.id)}
                             onEdit={(r) => {
                               setEditingRecipe(r);

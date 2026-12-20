@@ -522,3 +522,84 @@ export function matchRecipeIngredients(
   return { matchedTerms, score: matchedTerms.length };
 }
 
+export interface RecipeIngredientAnalysis {
+  matchedTerms: string[];
+  matchedIngredientIndexes: number[];
+  missingIngredientIndexes: number[];
+  score: number;
+  matchPercent: number;
+}
+
+function buildTermCandidates(term: string): string[] {
+  const lower = term.trim().toLowerCase();
+  if (!lower) return [];
+  const norm = normalizeIngredientKey(term);
+  const candidates = new Set<string>([lower]);
+  if (norm) candidates.add(norm);
+  for (const syn of PANTRY_SYNONYMS[lower] || []) candidates.add(syn);
+  if (norm) {
+    for (const syn of PANTRY_SYNONYMS[norm] || []) candidates.add(syn);
+  }
+  const words = lower.split(/\s+/).filter(Boolean);
+  if (words.length > 1) {
+    const replaced = words.map((w) => PANTRY_SYNONYMS[w]?.[0] || w);
+    candidates.add(replaced.join(' '));
+  }
+  return Array.from(candidates).filter(Boolean);
+}
+
+export function analyzeRecipeIngredients(
+  recipe: {
+    title: string;
+    subtitle: string;
+    category: string;
+    source?: string;
+    ingredients: { name: string }[];
+  },
+  rawTerms: string[]
+): RecipeIngredientAnalysis {
+  if (rawTerms.length === 0) {
+    return {
+      matchedTerms: [],
+      matchedIngredientIndexes: [],
+      missingIngredientIndexes: [],
+      score: 0,
+      matchPercent: 0,
+    };
+  }
+
+  const termCandidatePairs = rawTerms
+    .map((term) => ({ term, candidates: buildTermCandidates(term) }))
+    .filter((p) => p.candidates.length > 0);
+
+  const matchedIngredientIndexes: number[] = [];
+  const missingIngredientIndexes: number[] = [];
+
+  recipe.ingredients.forEach((ing, idx) => {
+    const rawName = ing.name.toLowerCase();
+    const normName = normalizeIngredientKey(ing.name);
+    const hasMatch = termCandidatePairs.some(({ candidates }) =>
+      candidates.some((cand) => rawName.includes(cand) || normName.includes(cand))
+    );
+    if (hasMatch) {
+      matchedIngredientIndexes.push(idx);
+    } else {
+      missingIngredientIndexes.push(idx);
+    }
+  });
+
+  const { matchedTerms, score } = matchRecipeIngredients(recipe, rawTerms);
+  const totalIngs = recipe.ingredients.length;
+  const matchPercent =
+    totalIngs > 0 ? Math.round((matchedIngredientIndexes.length / totalIngs) * 100) : 0;
+
+  return {
+    matchedTerms,
+    matchedIngredientIndexes,
+    missingIngredientIndexes,
+    score,
+    matchPercent,
+  };
+}
+
+
