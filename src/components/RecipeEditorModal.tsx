@@ -466,38 +466,46 @@ export function RecipeEditorModal({
                     Upload photo
                   </button>
                   {uploadError && (
-                    <p className="text-xs text-[#8F2D24] mt-2">{uploadError}</p>
+                    <p role="alert" className="text-xs text-[#8F2D24] mt-2">{uploadError}</p>
                   )}
                 </div>
 
                 {/* Preset Cafe Photos */}
                 <div className="space-y-1.5">
-                  <div className="text-[11px] text-muted">Or pick a cafe photo</div>
-                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
-                    {CAFE_PHOTOS.map((photo) => (
-                      <button
-                        key={photo.key}
-                        type="button"
-                        onClick={() => {
-                          setPhotoKey(photo.key);
-                          setPhotoUrl('');
-                        }}
-                        title={photo.label}
-                        className={`aspect-square rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${
-                          !photoUrl && photoKey === photo.key
-                            ? 'border-roast ring-2 ring-roast/25'
-                            : 'border-transparent hover:border-walnut-line'
-                        }`}
-                      >
-                        <img
-                          src={photo.src}
-                          alt={photo.label}
-                          className="w-full h-full object-cover"
-                        />
-                      </button>
-                    ))}
+                  <div className="text-[11px] text-muted">Or pick a dish photo</div>
+                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-2" role="group" aria-label="Preset recipe photos">
+                    {CAFE_PHOTOS.map((photo) => {
+                      const selected = !photoUrl && photoKey === photo.key;
+                      return (
+                        <button
+                          key={photo.key}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => {
+                            setPhotoKey(photo.key);
+                            setPhotoUrl('');
+                          }}
+                          title={photo.label}
+                          className={`aspect-square rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${
+                            selected
+                              ? 'border-roast ring-2 ring-roast/25'
+                              : 'border-transparent hover:border-walnut-line'
+                          }`}
+                        >
+                          <img
+                            src={photo.src}
+                            alt={photo.label}
+                            loading="lazy"
+                            decoding="async"
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      );
+                    })}
                     <button
                       type="button"
+                      aria-pressed={!photoUrl && photoKey === 'none'}
+                      aria-label="Use text card without photo"
                       onClick={() => {
                         setPhotoKey('none');
                         setPhotoUrl('');
@@ -517,13 +525,14 @@ export function RecipeEditorModal({
                 </div>
 
                 {/* Card Tone Swatches */}
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Card tone">
                   <span className="text-xs text-muted mr-1">Card tone</span>
                   {CARD_TONES.map((t) => (
                     <button
                       key={t.id}
                       type="button"
                       aria-label={t.label}
+                      aria-pressed={cardTone === t.id}
                       title={t.label}
                       onClick={() => setCardTone(t.id)}
                       className={`w-6 h-6 rounded-full border transition-transform cursor-pointer ${
@@ -538,6 +547,7 @@ export function RecipeEditorModal({
 
                 <input
                   type="url"
+                  aria-label="External HTTPS photo link"
                   maxLength={BLUEPRINT_LIMITS.photoUrlMax}
                   value={photoUrl}
                   onChange={(e) => setPhotoUrl(e.target.value)}
@@ -601,7 +611,7 @@ export function RecipeEditorModal({
                     onChange={(e) => updateIngredient(idx, 'amount', e.target.value)}
                     placeholder="Qty"
                     aria-label={`Ingredient ${idx + 1} amount`}
-                    className="col-span-3 sm:col-span-2 min-h-[42px] px-2.5 rounded-xl bg-cream border border-walnut-line text-sm text-espresso placeholder:text-muted tabular-nums"
+                    className="col-span-5 sm:col-span-2 min-h-[42px] px-2.5 rounded-xl bg-cream border border-walnut-line text-sm text-espresso placeholder:text-muted tabular-nums"
                   />
                   <input
                     type="text"
@@ -610,7 +620,7 @@ export function RecipeEditorModal({
                     onChange={(e) => updateIngredient(idx, 'unit', e.target.value)}
                     placeholder="Unit"
                     aria-label={`Ingredient ${idx + 1} unit`}
-                    className="col-span-3 sm:col-span-2 min-h-[42px] px-2.5 rounded-xl bg-cream border border-walnut-line text-sm text-espresso placeholder:text-muted"
+                    className="col-span-5 sm:col-span-2 min-h-[42px] px-2.5 rounded-xl bg-cream border border-walnut-line text-sm text-espresso placeholder:text-muted"
                   />
                   <input
                     type="text"
@@ -619,7 +629,7 @@ export function RecipeEditorModal({
                     onChange={(e) => updateIngredient(idx, 'name', e.target.value)}
                     placeholder="Ingredient name"
                     aria-label={`Ingredient ${idx + 1} name`}
-                    className="col-span-5 sm:col-span-7 min-h-[42px] px-3 rounded-xl bg-cream border border-walnut-line text-sm text-espresso placeholder:text-muted"
+                    className="order-4 sm:order-none col-span-12 sm:col-span-7 min-h-[42px] px-3 rounded-xl bg-cream border border-walnut-line text-sm text-espresso placeholder:text-muted"
                   />
                   <button
                     type="button"
@@ -629,7 +639,7 @@ export function RecipeEditorModal({
                         prev.length > 1 ? prev.filter((_, i) => i !== idx) : [{ ...EMPTY_INGREDIENT }]
                       )
                     }
-                    className="col-span-1 min-h-[40px] flex items-center justify-center rounded-lg text-muted hover:text-[#8F2D24] cursor-pointer"
+                    className="order-3 sm:order-none col-span-2 sm:col-span-1 min-h-[40px] flex items-center justify-center rounded-lg text-muted hover:text-[#8F2D24] hover:bg-oat/50 cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
