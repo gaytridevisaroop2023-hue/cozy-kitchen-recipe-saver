@@ -31,7 +31,8 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
 
 ## Live Website
 
-**Explore the live app:** [https://cupboard-crumb.ai.studio/](https://cupboard-crumb.ai.studio/)
+- **Live Website:** [https://cupboard-crumb.ai.studio/](https://cupboard-crumb.ai.studio/)
+- **Preview Share Link:** [https://ais-pre-yltiijejh5gzufngnf35kk-159054758906.asia-northeast1.run.app](https://ais-pre-yltiijejh5gzufngnf35kk-159054758906.asia-northeast1.run.app)
 
 ---
 
@@ -44,21 +45,24 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
 - **Guest Mode** with full CRUD persistence in `localStorage` and one-click migration to cloud storage (recipes, shelves, and market items) after signing in
 - **User Profile Modal** displaying saved recipes, favourites, total times cooked, shared link count, verification status, editable kitchen display name, preferred measurement units (`US` / `Metric`), and secure sign-out
 
-### Recipe Management & Home Dashboard
-- **Dashboard Overview** with 4 live KPI cards (total recipes, favourites, average prep + cook time, times cooked) and an interactive meal category breakdown bar
+### Recipe Management & Home Collection
+- **Warm Editorial Homepage** featuring the original cream, beige, roasted coffee brown, caramel, and sage palette with 12 homemade starter recipes (*Aloo Sabzi, Mix Vegetable Curry, Chicken Chowmein, Vegetable Pasta, Chicken Karahi, Vegetable Fried Rice, Aloo Keema, Chicken Sandwich, Daal Chawal, Homemade Biryani, Shahi Tukray,* and *Chocolate Cake*)
 - **Complete CRUD Operations** — create, view, edit, and delete recipes with inline confirmation (also cleans up linked shared copies and uploaded browser images)
-- **Rich Photo Support** — drag-and-drop or browse image uploads (compressed via HTML5 Canvas and stored in IndexedDB), curated cafe photography presets, `https://` image URLs, and warm typographic fallback cards
-- **Quick-Paste Ingredient Parser** and reorderable cooking instructions
+- **Rich Photo Support** — drag-and-drop or browse image uploads (compressed via HTML5 Canvas and stored in IndexedDB), curated dish photography presets, `https://` image URLs, and warm typographic fallback cards
+- **Quick-Paste Ingredient Parser**, reorderable cooking instructions, and inline validation
 - **Kitchen Shelves (Notebooks)** to group dishes into color-coded collections
-- **Market List (Grocery Tracker)** with duplicate-aware one-click import of unchecked recipe ingredients
+- **Weekly Meal Planner** (`Monday`–`Sunday` across `Breakfast`, `Lunch`, and `Dinner`) with searchable recipe picking and one-click sending of the entire week's ingredients to the Market List (stored locally per account/browser)
+- **Smart Market List** with quantity + unit controls, inline editing, duplicate ingredient merging (including fraction, Unicode fraction, and metric `g`/`kg` & `ml`/`l` combining), checkboxes, quick-add everyday staples, and one-click import from recipes or the weekly meal plan
 
 ### Cooking Experience & Discovery
 - **Full-Page Recipe View** with deep-linked URL hashes (`#recipe=<id>`) that survive page refreshes
 - **Live Serving Scaler** (`−` / `+` and `½×`, `1×`, `2×`) supporting Unicode fractions (`¼`, `½`, `¾`, `⅓`, `⅔`, `⅛`), mixed numbers, and decimals
+- **Inline Editable Kitchen Notes** saved persistently right inside every recipe page
 - **Interactive Checklists & Progress Bar** for ingredients and step-by-step instructions
 - **Built-in Kitchen Timer** with presets, custom minutes, pause/resume/reset, and a subtle Web Audio chime
+- **Recently Opened Strip** for quick access to dishes you just viewed (stored locally per account/browser)
 - **Print-Friendly Stylesheet** for clean printed recipe cards
-- **Search, Filter & Sort** across recipe titles, descriptions, sources, and ingredients; category tabs (`All`, `Breakfast`, `Lunch`, `Dinner`, `Snacks`, `Desserts`); and sorting (`Newest`, `Quickest`, `Most cooked`, `A to Z`)
+- **Search, Filter & Sort** across recipe titles, descriptions, sources, and ingredients; category tabs (`All`, `Breakfast`, `Lunch`, `Dinner`, `Snacks`, `Desserts`); and sorting (`Newest`, `Oldest first`, `Quickest`, `Most cooked`, `A to Z`)
 
 ### Favourites & Recipe Sharing
 - **Dedicated Favourites Section** synchronized with heart toggles on both recipe cards and detail pages
@@ -68,7 +72,7 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
 ### Database Security & Reliability
 - **Private-by-Default Firestore Rules** enforcing strict schema validation, owner-only reads/lists/writes under `/users/{userId}/...`, zero PII in database documents, and server-verified timestamps
 - **Safe Public-by-Link Sharing** where `/sharedRecipes/{shareId}` allows single-document `get` by exact ID while blocking collection listing/scraping by non-owners
-- **Responsive Design** crafted for mobile (thumb-friendly bottom navigation bar), tablet, and desktop viewports
+- **Unified Responsive Design** preserving the exact cafe-inspired navigation and layout across mobile, tablet, and desktop viewports
 
 ---
 
@@ -92,12 +96,12 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
   <img src="src/assets/images/hero_cafe_table_1797678653971.jpg" alt="Cupboard & Crumb warm cafe aesthetic hero photography" width="100%" />
 </p>
 
-| Breakfast & Baking | Cozy Mains | Desserts & Treats |
+| Breakfast & Lunch | Cozy Mains | Desserts & Treats |
 | :---: | :---: | :---: |
-| <img src="src/assets/images/recipe_cinnamon_brioche_1797678654385.jpg" alt="Cinnamon Brioche" width="260" /> | <img src="src/assets/images/recipe_mushroom_pasta_1797678655660.jpg" alt="Creamy Mushroom Pasta" width="260" /> | <img src="src/assets/images/recipe_cafe_tiramisu_1797678656455.jpg" alt="Cafe Tiramisu" width="260" /> |
-| <img src="src/assets/images/recipe_lemon_loaf_1797678655262.jpg" alt="Lemon Loaf" width="260" /> | <img src="src/assets/images/recipe_tomato_galette_1797678655091.jpg" alt="Heirloom Tomato Galette" width="260" /> | *Add full app UI screenshots here (e.g., `docs/screenshots/dashboard.png`)* |
+| <img src="src/assets/images/recipe_aloo_sabzi_1797695923462.jpg" alt="Aloo Sabzi" width="260" /> | <img src="src/assets/images/recipe_chicken_karahi_1797695925980.jpg" alt="Chicken Karahi" width="260" /> | <img src="src/assets/images/recipe_shahi_tukray_1797695923933.jpg" alt="Shahi Tukray" width="260" /> |
+| <img src="src/assets/images/recipe_mix_vegetable_curry_1797696067381.jpg" alt="Mix Vegetable Curry" width="260" /> | <img src="src/assets/images/recipe_homemade_biryani_1797695926435.jpg" alt="Homemade Biryani" width="260" /> | <img src="src/assets/images/recipe_chocolate_cake_1797695925219.jpg" alt="Chocolate Cake" width="260" /> |
 
-> **Tip:** To showcase full interface captures in your portfolio, add PNG screenshots of the Home Dashboard, Recipe Detail Page, Editor Modal, and Mobile View under `docs/screenshots/` and link them above.
+> **Tip:** To showcase full interface captures in your portfolio, add PNG screenshots of the Home Collection, Recipe Detail Page, Meal Planner, and Market List under `docs/screenshots/` and link them above.
 
 ---
 
@@ -109,13 +113,14 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
 ├── index.html                # HTML entry point & Google Fonts
 ├── src/
 │   ├── assets/images/        # Curated cafe hero and recipe photography
-│   ├── components/           # Modular UI components (Header, DashboardStats,
+│   ├── components/           # Modular UI components (Header, MealPlannerView,
 │   │                         # RecipeCard, RecipeDetailView, RecipeEditorModal,
 │   │                         # AuthModal, ProfileModal, ShareRecipeModal,
 │   │                         # SharedRecipeView, NotebooksView, GroceriesView)
 │   ├── data/starterRecipes.ts
 │   ├── lib/
 │   │   ├── firebase.ts       # Firebase app, Auth persistence, Firestore helpers
+│   │   ├── grocery.ts        # Smart Market List parsing, staples & duplicate merging
 │   │   ├── imageStore.ts     # Canvas compression + IndexedDB image persistence
 │   │   ├── scaling.ts        # Validation limits & fraction-aware ingredient scaling
 │   │   └── share.ts          # Cloud share IDs, encoded local share links, clipboard
@@ -185,8 +190,8 @@ Then open [http://localhost:3000](http://localhost:3000) in your browser.
 ## Future Improvements
 
 - **Cross-Device Image Sync** via Firebase Cloud Storage so uploaded dish photos follow users across phones and laptops
+- **Cloud-Synced Meal Plan & Recently Opened History** so weekly schedules and viewed dishes follow users across devices
 - **Automatic Unit Conversion** between US (cups/oz/tbsp) and Metric (g/ml/kg) using the saved profile preference
-- **Weekly Meal Planner** with drag-and-drop scheduling that automatically feeds into the Market List
 - **Tagging & Dietary Filters** (e.g., Vegetarian, Gluten-Free, Dairy-Free, Quick Weeknight)
 - **Recipe Import** from structured JSON-LD recipe URLs
 - **Offline PWA Support** with a service worker and installable home-screen manifest
