@@ -409,3 +409,98 @@ export function buildGuestStarterGroceries(): GroceryItem[] {
     updatedAt: now - idx * 1000,
   }));
 }
+
+const PANTRY_SYNONYMS: Record<string, string[]> = {
+  potato: ['aloo'],
+  'potato curry': ['aloo sabzi', 'aloo', 'sabzi'],
+  aloo: ['potato'],
+  lentil: ['daal', 'dal'],
+  lentils: ['daal', 'dal'],
+  daal: ['lentil', 'lentils', 'dal'],
+  dal: ['lentil', 'lentils', 'daal'],
+  chilli: ['chili', 'chile', 'chillies', 'chilies'],
+  chili: ['chilli', 'chile', 'chillies', 'chilies'],
+  coriander: ['cilantro'],
+  cilantro: ['coriander'],
+  capsicum: ['bell pepper', 'bell peppers'],
+  'bell pepper': ['capsicum'],
+  keema: ['mince', 'minced'],
+  mince: ['keema'],
+  noodle: ['chowmein', 'noodles'],
+  noodles: ['chowmein', 'noodle'],
+  pasta: ['penne', 'spaghetti'],
+};
+
+export function parsePantryTerms(raw: string): string[] {
+  const parts = raw
+    .split(/[,;\n]+|\s+and\s+/i)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const seen = new Set<string>();
+  const terms: string[] = [];
+  for (const part of parts) {
+    const key = normalizeIngredientKey(part) || part.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      terms.push(part);
+    }
+  }
+  return terms;
+}
+
+export function matchRecipeIngredients(
+  recipe: {
+    title: string;
+    subtitle: string;
+    category: string;
+    source?: string;
+    ingredients: { name: string }[];
+  },
+  rawTerms: string[]
+): { matchedTerms: string[]; score: number } {
+  if (rawTerms.length === 0) {
+    return { matchedTerms: [], score: 0 };
+  }
+
+  const rawHaystack = [
+    recipe.title,
+    recipe.subtitle,
+    recipe.category,
+    recipe.source || '',
+    ...recipe.ingredients.map((i) => i.name),
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  const normalizedHaystack = [
+    normalizeIngredientKey(recipe.title),
+    normalizeIngredientKey(recipe.subtitle),
+    ...recipe.ingredients.map((i) => normalizeIngredientKey(i.name)),
+  ].join(' ');
+
+  const matchedTerms: string[] = [];
+  for (const term of rawTerms) {
+    const lower = term.trim().toLowerCase();
+    if (!lower) continue;
+    const norm = normalizeIngredientKey(term);
+    const candidates = new Set<string>([lower]);
+    if (norm) candidates.add(norm);
+    for (const syn of PANTRY_SYNONYMS[lower] || []) candidates.add(syn);
+    if (norm) {
+      for (const syn of PANTRY_SYNONYMS[norm] || []) candidates.add(syn);
+    }
+
+    const hit = Array.from(candidates).some(
+      (cand) =>
+        cand &&
+        (rawHaystack.includes(cand) || normalizedHaystack.includes(cand))
+    );
+    if (hit) {
+      matchedTerms.push(term);
+    }
+  }
+
+  return { matchedTerms, score: matchedTerms.length };
+}
+

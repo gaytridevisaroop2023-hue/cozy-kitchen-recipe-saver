@@ -6,6 +6,7 @@ import { RecipePhoto } from './RecipePhoto';
 interface RecipeCardProps {
   recipe: Recipe;
   notebookName?: string;
+  matchedLabel?: string;
   onOpen: (recipe: Recipe) => void;
   onEdit: (recipe: Recipe) => void;
   onToggleFavorite: (recipe: Recipe) => void;
@@ -20,6 +21,7 @@ function friendlyEffort(totalMinutes: number, difficulty: string): string {
 export function RecipeCard({
   recipe,
   notebookName,
+  matchedLabel,
   onOpen,
   onEdit,
   onToggleFavorite,
@@ -73,17 +75,17 @@ export function RecipeCard({
       <button
         type="button"
         onClick={() => onOpen(recipe)}
-        className="flex flex-col flex-1 px-2.5 pt-3.5 text-left cursor-pointer"
+        className="flex flex-col flex-1 px-2.5 pt-3.5 text-left cursor-pointer min-w-0"
       >
-        <div className="flex items-center gap-1.5 text-xs text-muted mb-1.5 truncate">
+        <div className="flex items-center gap-1.5 text-xs text-muted mb-1.5 min-w-0 max-w-full overflow-hidden">
           <span className="truncate">{recipe.category}</span>
-          <span aria-hidden="true">·</span>
+          <span aria-hidden="true" className="shrink-0">·</span>
           <span className="tabular-nums shrink-0">
             {totalMinutes > 0 ? `About ${formatMinutes(totalMinutes)}` : 'No bake'}
           </span>
           {notebookName && (
             <>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="shrink-0">·</span>
               <span className="truncate">{notebookName}</span>
             </>
           )}
@@ -96,6 +98,12 @@ export function RecipeCard({
         {recipe.subtitle && (
           <p className="text-[13.5px] leading-relaxed text-umber line-clamp-2 mb-3">
             {recipe.subtitle}
+          </p>
+        )}
+
+        {matchedLabel && (
+          <p className="text-xs font-medium text-sage mb-3 truncate">
+            {matchedLabel}
           </p>
         )}
       </button>
