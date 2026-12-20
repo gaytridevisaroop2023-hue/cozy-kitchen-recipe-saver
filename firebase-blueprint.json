@@ -396,6 +396,50 @@
         }
       },
       "required": ["ownerId", "mealPlan", "recentRecipeIds", "createdAt", "updatedAt"]
+    },
+    "RecipeReview": {
+      "title": "RecipeReview",
+      "description": "A user's star rating and optional cooking review note for a recipe.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching path userId and request.auth.uid.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recipeId": {
+          "type": "string",
+          "description": "Recipe ID this review applies to.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "rating": {
+          "type": "number",
+          "description": "Star rating from 1 to 5 (integer)."
+        },
+        "comment": {
+          "type": "string",
+          "description": "Optional written review or cooking note.",
+          "maxLength": 600
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Display name shown alongside the review.",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on every modification."
+        }
+      },
+      "required": ["ownerId", "recipeId", "rating", "comment", "authorName", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -418,6 +462,10 @@
     "/users/{userId}/meta/{metaId}": {
       "schema": { "$ref": "#/entities/UserWorkspace" },
       "description": "Owner-only synced weekly meal plan and recently viewed recipe IDs (only metaId 'workspace' is permitted)."
+    },
+    "/users/{userId}/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/RecipeReview" },
+      "description": "Owner-only star ratings and cooking reviews for recipes belonging strictly to userId."
     },
     "/sharedRecipes/{shareId}": {
       "schema": { "$ref": "#/entities/SharedRecipe" },

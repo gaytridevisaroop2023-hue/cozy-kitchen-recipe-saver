@@ -243,6 +243,33 @@ function tryCombineQuantities(
     return { quantity: formatQuantityValue(ml), unit: 'ml' };
   }
 
+  // Compatible US volume conversion (tsp <-> tbsp <-> cup)
+  const usVolumeTsp: Record<string, number> = { tsp: 1, tbsp: 3, cup: 48 };
+  if (ua in usVolumeTsp && ub in usVolumeTsp) {
+    const totalTsp = aVal * usVolumeTsp[ua] + bVal * usVolumeTsp[ub];
+    if (totalTsp >= 48) {
+      return { quantity: formatQuantityValue(totalTsp / 48), unit: 'cup' };
+    }
+    if (totalTsp >= 3) {
+      return { quantity: formatQuantityValue(totalTsp / 3), unit: 'tbsp' };
+    }
+    return { quantity: formatQuantityValue(totalTsp), unit: 'tsp' };
+  }
+
+  // Compatible US weight conversion (oz <-> lb)
+  if ((ua === 'oz' && ub === 'lb') || (ua === 'lb' && ub === 'oz')) {
+    const totalOz = (ua === 'lb' ? aVal * 16 : aVal) + (ub === 'lb' ? bVal * 16 : bVal);
+    if (totalOz >= 16) {
+      return { quantity: formatQuantityValue(totalOz / 16), unit: 'lb' };
+    }
+    return { quantity: formatQuantityValue(totalOz), unit: 'oz' };
+  }
+
+  // Compatible count items (unitless <-> pcs)
+  if ((ua === '' && ub === 'pcs') || (ua === 'pcs' && ub === '')) {
+    return { quantity: formatQuantityValue(aVal + bVal), unit: 'pcs' };
+  }
+
   return null;
 }
 
@@ -372,6 +399,102 @@ export function computeGroceryMerge(
   }
 
   return { updates, creates, mergedCount, skippedCount };
+}
+
+export interface GroceryConsolidationResult {
+  updates: { item: GroceryItem; nextLabel: string; nextRecipeTitle: string }[];
+  deleteIds: string[];
+  mergedCount: number;
+}
+
+export function consolidateGroceryList(uncheckedItems: GroceryItem[]): GroceryConsolidationResult {
+  if (uncheckedItems.length < 2) {
+    return { updates: [], deleteIds: [], mergedCount: 0 };
+  }
+
+  type KeptSlot = {
+    sourceItem: GroceryItem;
+    parsed: ParsedGroceryItem;
+    key: string;
+    label: string;
+    recipeTitle: string;
+    dirty: boolean;
+  };
+
+  const kept: KeptSlot[] = [];
+  const deleteIds: string[] = [];
+  let mergedCount = 0;
+
+  for (const item of uncheckedItems) {
+    const parsed = parseGroceryLabel(item.label);
+    const key = normalizeIngredientKey(parsed.name);
+
+    const exact = kept.find(
+      (s) => s.label.trim().toLowerCase() === item.label.trim().toLowerCase()
+    );
+    if (exact) {
+      const nextRecipeTitle = mergeRecipeTitles(exact.recipeTitle, item.recipeTitle);
+      if (nextRecipeTitle !== exact.recipeTitle) {
+        exact.recipeTitle = nextRecipeTitle;
+        exact.dirty = true;
+      }
+      deleteIds.push(item.id);
+      mergedCount += 1;
+      continue;
+    }
+
+    let mergedIntoExisting = false;
+    if (key) {
+      for (const slot of kept) {
+        if (slot.key !== key) continue;
+        const combined = tryCombineQuantities(
+          slot.parsed.quantity,
+          slot.parsed.unit,
+          parsed.quantity,
+          parsed.unit
+        );
+        if (combined) {
+          const bestName =
+            slot.parsed.name.length <= parsed.name.length ? slot.parsed.name : parsed.name;
+          slot.parsed = { quantity: combined.quantity, unit: combined.unit, name: bestName };
+          slot.label = formatGroceryLabel(combined.quantity, combined.unit, bestName);
+          slot.recipeTitle = mergeRecipeTitles(slot.recipeTitle, item.recipeTitle);
+          slot.dirty = true;
+          deleteIds.push(item.id);
+          mergedCount += 1;
+          mergedIntoExisting = true;
+          break;
+        }
+      }
+    }
+
+    if (!mergedIntoExisting) {
+      kept.push({
+        sourceItem: item,
+        parsed,
+        key,
+        label: item.label,
+        recipeTitle: item.recipeTitle,
+        dirty: false,
+      });
+    }
+  }
+
+  return {
+    updates: kept
+      .filter((k) => k.dirty)
+      .map((k) => ({
+        item: k.sourceItem,
+        nextLabel: k.label,
+        nextRecipeTitle: k.recipeTitle,
+      })),
+    deleteIds,
+    mergedCount,
+  };
+}
+
+export function countCombinableDuplicates(uncheckedItems: GroceryItem[]): number {
+  return consolidateGroceryList(uncheckedItems).mergedCount;
 }
 
 export interface StarterGroceryDef {

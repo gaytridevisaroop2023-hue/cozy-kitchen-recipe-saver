@@ -128,6 +128,22 @@ export interface UserProfile {
   seededStarters: boolean;
 }
 
+export interface RecipeReview {
+  id: string;
+  ownerId: string;
+  recipeId: string;
+  rating: number;
+  comment: string;
+  authorName: string;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+export interface ReviewSummary {
+  average: number;
+  count: number;
+}
+
 export interface SharedRecipe {
   shareId: string;
   ownerId: string;

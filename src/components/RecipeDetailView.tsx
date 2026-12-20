@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -14,19 +14,30 @@ import {
   RotateCcw,
   Share2,
   ShoppingBasket,
+  Star,
   Timer,
   Trash2,
   X,
 } from 'lucide-react';
-import { formatDifficultyLabel, type Recipe, type RecipeCollection } from '../types/recipe';
+import {
+  formatDifficultyLabel,
+  type Recipe,
+  type RecipeCollection,
+  type RecipeReview,
+} from '../types/recipe';
 import { formatIngredientLine, formatMinutes, scaleAmount } from '../lib/scaling';
 import { analyzeRecipeIngredients, parsePantryTerms } from '../lib/grocery';
+import { estimateRecipeNutrition } from '../lib/nutrition';
 import { RecipePhoto } from './RecipePhoto';
 import { CookingModeModal } from './CookingModeModal';
+import { RecipeReviewsSection } from './RecipeReviewsSection';
 
 interface RecipeDetailViewProps {
   recipe: Recipe;
   notebooks: RecipeCollection[];
+  reviews?: RecipeReview[];
+  defaultAuthorName?: string;
+  isCloudSynced?: boolean;
   isShared?: boolean;
   initialPantryQuery?: string;
   onBack: () => void;
@@ -41,6 +52,15 @@ interface RecipeDetailViewProps {
     items: string[],
     recipeTitle: string
   ) => Promise<{ addedCount: number; mergedCount: number }>;
+  onAddReview?: (
+    recipe: Recipe,
+    input: { rating: number; comment: string; authorName: string }
+  ) => Promise<void>;
+  onUpdateReview?: (
+    review: RecipeReview,
+    input: { rating: number; comment: string }
+  ) => Promise<void>;
+  onDeleteReview?: (review: RecipeReview) => Promise<void>;
 }
 
 const TIMER_PRESETS = [5, 10, 15, 25, 45];
@@ -69,6 +89,9 @@ function playKitchenChime() {
 export function RecipeDetailView({
   recipe,
   notebooks,
+  reviews = [],
+  defaultAuthorName = 'Home Cook',
+  isCloudSynced = false,
   isShared = false,
   initialPantryQuery = '',
   onBack,
@@ -80,6 +103,9 @@ export function RecipeDetailView({
   onAssignNotebook,
   onUpdateNotes,
   onAddIngredientsToGroceries,
+  onAddReview,
+  onUpdateReview,
+  onDeleteReview,
 }: RecipeDetailViewProps) {
   const [targetServings, setTargetServings] = useState(recipe.servings);
   const [checkedIngredients, setCheckedIngredients] = useState<Record<number, boolean>>({});
@@ -156,6 +182,17 @@ export function RecipeDetailView({
   const completedStepCount = Object.values(doneSteps).filter(Boolean).length;
   const progressPct =
     recipe.steps.length > 0 ? Math.round((completedStepCount / recipe.steps.length) * 100) : 0;
+
+  const nutritionEstimate = useMemo(
+    () => estimateRecipeNutrition(recipe, targetServings),
+    [recipe, targetServings]
+  );
+
+  const averageRating = useMemo(() => {
+    if (reviews.length === 0) return 0;
+    const sum = reviews.reduce((acc, r) => acc + r.rating, 0);
+    return Math.round((sum / reviews.length) * 10) / 10;
+  }, [reviews]);
 
   const startTimerMinutes = (minutes: number) => {
     const clamped = Math.min(240, Math.max(1, Math.round(minutes)));
@@ -326,9 +363,21 @@ export function RecipeDetailView({
           </div>
 
           <div className="lg:col-span-6 p-6 sm:p-9 lg:p-11 flex flex-col justify-center bg-milk">
-            <div className="font-display-soft text-sm text-roast mb-2">
-              {recipe.category} · {formatDifficultyLabel(recipe.difficulty)}
-              {recipe.source ? ` · ${recipe.source}` : ''}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-display-soft text-sm text-roast mb-2">
+              <span>
+                {recipe.category} · {formatDifficultyLabel(recipe.difficulty)}
+                {recipe.source ? ` · ${recipe.source}` : ''}
+              </span>
+              {reviews.length > 0 && (
+                <span className="inline-flex items-center gap-1 text-espresso font-medium tabular-nums">
+                  <span aria-hidden="true" className="text-muted">·</span>
+                  <Star className="w-3.5 h-3.5 text-roast" fill="currentColor" strokeWidth={1.8} />
+                  {averageRating.toFixed(1)}
+                  <span className="text-xs text-muted font-normal">
+                    ({reviews.length})
+                  </span>
+                </span>
+              )}
             </div>
 
             <h1 className="font-display text-3xl sm:text-4xl font-semibold text-espresso leading-[1.14] text-balance mb-3.5">
@@ -694,6 +743,52 @@ export function RecipeDetailView({
                 </div>
               )}
             </div>
+
+            {/* Estimated Nutritional Information */}
+            {nutritionEstimate && (
+              <section
+                aria-labelledby="nutrition-estimate-heading"
+                className="p-5 rounded-2xl bg-cream border border-walnut-line space-y-3"
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3
+                    id="nutrition-estimate-heading"
+                    className="text-sm font-semibold text-espresso"
+                  >
+                    Estimated Nutrition
+                  </h3>
+                  <span className="text-[11px] font-medium text-roast uppercase tracking-wide">
+                    Estimate · per serving
+                  </span>
+                </div>
+
+                <dl className="grid grid-cols-5 gap-2 text-center pt-1">
+                  {[
+                    { label: 'Calories', value: `${nutritionEstimate.calories}` },
+                    { label: 'Protein', value: `${nutritionEstimate.proteinG}g` },
+                    { label: 'Carbs', value: `${nutritionEstimate.carbsG}g` },
+                    { label: 'Fat', value: `${nutritionEstimate.fatG}g` },
+                    { label: 'Fiber', value: `${nutritionEstimate.fiberG}g` },
+                  ].map((stat) => (
+                    <div
+                      key={stat.label}
+                      className="py-2 px-1 rounded-xl bg-milk border border-walnut-line/70"
+                    >
+                      <dd className="text-sm font-semibold text-espresso tabular-nums">
+                        {stat.value}
+                      </dd>
+                      <dt className="text-[11px] text-muted mt-0.5">{stat.label}</dt>
+                    </div>
+                  ))}
+                </dl>
+
+                <p className="text-[11px] text-muted leading-relaxed">
+                  Estimated values — approximate calculations based on{' '}
+                  {nutritionEstimate.matchedIngredients} of {nutritionEstimate.totalIngredients}{' '}
+                  listed ingredients (not lab-tested).
+                </p>
+              </section>
+            )}
           </div>
 
           {/* Right: Cooking Instructions + Notes */}
@@ -836,6 +931,18 @@ export function RecipeDetailView({
                 </p>
               )}
             </div>
+
+            {/* Ratings & Reviews */}
+            {onAddReview && onUpdateReview && onDeleteReview && (
+              <RecipeReviewsSection
+                reviews={reviews}
+                defaultAuthorName={defaultAuthorName}
+                isCloudSynced={isCloudSynced}
+                onAddReview={(input) => onAddReview(recipe, input)}
+                onUpdateReview={onUpdateReview}
+                onDeleteReview={onDeleteReview}
+              />
+            )}
 
             {/* Delete / Edit Footer */}
             <div className="no-print mt-auto pt-8">

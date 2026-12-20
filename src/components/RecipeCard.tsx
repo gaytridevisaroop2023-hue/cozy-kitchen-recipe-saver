@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Check, Heart, Pencil, ShoppingBasket } from 'lucide-react';
-import { formatDifficultyLabel, type Recipe } from '../types/recipe';
+import { Check, Heart, Pencil, ShoppingBasket, Star } from 'lucide-react';
+import { formatDifficultyLabel, type Recipe, type ReviewSummary } from '../types/recipe';
 import { formatMinutes } from '../lib/scaling';
 import { RecipePhoto } from './RecipePhoto';
 
@@ -17,6 +17,7 @@ interface RecipeCardProps {
   notebookName?: string;
   matchedLabel?: string;
   matchSummary?: CardMatchSummary;
+  reviewSummary?: ReviewSummary;
   onAddMissingToGroceries?: (
     items: string[],
     recipeTitle: string
@@ -31,6 +32,7 @@ export function RecipeCard({
   notebookName,
   matchedLabel,
   matchSummary,
+  reviewSummary,
   onAddMissingToGroceries,
   onOpen,
   onEdit,
@@ -114,6 +116,18 @@ export function RecipeCard({
           <span className="tabular-nums shrink-0">
             {totalMinutes > 0 ? `About ${formatMinutes(totalMinutes)}` : 'No bake'}
           </span>
+          {reviewSummary && reviewSummary.count > 0 && (
+            <>
+              <span aria-hidden="true" className="shrink-0">·</span>
+              <span
+                className="inline-flex items-center gap-0.5 text-espresso font-medium tabular-nums shrink-0"
+                aria-label={`Rated ${reviewSummary.average.toFixed(1)} out of 5 from ${reviewSummary.count} ${reviewSummary.count === 1 ? 'review' : 'reviews'}`}
+              >
+                <Star className="w-3 h-3 text-roast" fill="currentColor" strokeWidth={1.8} />
+                {reviewSummary.average.toFixed(1)}
+              </span>
+            </>
+          )}
           {notebookName && (
             <>
               <span aria-hidden="true" className="shrink-0">·</span>

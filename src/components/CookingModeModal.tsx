@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -8,6 +8,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Sun,
   Timer,
   X,
 } from 'lucide-react';
@@ -70,6 +71,10 @@ export function CookingModeModal({
   const [timerSecondsLeft, setTimerSecondsLeft] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
   const [timerFinished, setTimerFinished] = useState(false);
+  const [customMinutes, setCustomMinutes] = useState('');
+  const [wakeLockSupported, setWakeLockSupported] = useState(false);
+  const [wakeLockActive, setWakeLockActive] = useState(false);
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
 
   const factor = recipe.servings > 0 ? targetServings / recipe.servings : 1;
   const currentStep = steps[stepIndex];
@@ -87,18 +92,67 @@ export function CookingModeModal({
   }, []);
 
   useEffect(() => {
+    setWakeLockSupported(
+      typeof navigator !== 'undefined' &&
+        'wakeLock' in navigator &&
+        typeof (navigator as unknown as { wakeLock?: { request?: unknown } }).wakeLock?.request ===
+          'function'
+    );
+    return () => {
+      if (wakeLockRef.current) {
+        wakeLockRef.current.release().catch(() => {});
+        wakeLockRef.current = null;
+      }
+    };
+  }, []);
+
+  const toggleWakeLock = async () => {
+    if (wakeLockActive && wakeLockRef.current) {
+      await wakeLockRef.current.release().catch(() => {});
+      wakeLockRef.current = null;
+      setWakeLockActive(false);
+      return;
+    }
+    try {
+      const nav = navigator as unknown as {
+        wakeLock: { request: (type: 'screen') => Promise<{ release: () => Promise<void>; addEventListener?: (evt: string, cb: () => void) => void }> };
+      };
+      const sentinel = await nav.wakeLock.request('screen');
+      wakeLockRef.current = sentinel;
+      setWakeLockActive(true);
+      sentinel.addEventListener?.('release', () => {
+        setWakeLockActive(false);
+        wakeLockRef.current = null;
+      });
+    } catch {
+      setWakeLockActive(false);
+    }
+  };
+
+  useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      const inEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
       if (e.key === 'Escape') {
         onClose();
-      } else if (e.key === 'ArrowRight' && stepIndex < steps.length - 1) {
+      } else if (!inEditable && e.key === 'ArrowRight' && stepIndex < steps.length - 1) {
         setStepIndex((i) => Math.min(steps.length - 1, i + 1));
-      } else if (e.key === 'ArrowLeft' && stepIndex > 0) {
+      } else if (!inEditable && e.key === 'ArrowLeft' && stepIndex > 0) {
         setStepIndex((i) => Math.max(0, i - 1));
+      } else if (
+        !inEditable &&
+        tag !== 'BUTTON' &&
+        e.key === ' ' &&
+        timerSecondsLeft > 0 &&
+        !timerFinished
+      ) {
+        e.preventDefault();
+        setTimerRunning((r) => !r);
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [onClose, stepIndex, steps.length]);
+  }, [onClose, stepIndex, steps.length, timerSecondsLeft, timerFinished]);
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -130,21 +184,21 @@ export function CookingModeModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-espresso/45 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 animate-soft-fade"
+      className="fixed inset-0 z-50 bg-espresso/55 backdrop-blur-sm flex items-center justify-center sm:p-5 animate-soft-fade"
       role="dialog"
       aria-modal="true"
       aria-labelledby="cooking-mode-title"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl max-h-[92vh] bg-cream border border-walnut-line rounded-3xl shadow-[0_24px_60px_-24px_rgba(42,30,22,0.34)] flex flex-col overflow-hidden animate-sheet-up"
+        className="w-full h-full sm:h-auto sm:max-w-5xl sm:max-h-[92vh] bg-cream sm:border border-walnut-line rounded-none sm:rounded-3xl shadow-[0_24px_60px_-24px_rgba(42,30,22,0.34)] flex flex-col overflow-hidden animate-sheet-up"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Bar */}
-        <header className="px-4 sm:px-7 py-4 bg-milk border-b border-walnut-line flex items-center justify-between gap-3">
+        <header className="px-4 sm:px-7 py-3.5 sm:py-4 bg-milk border-b border-walnut-line flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[11px] font-medium text-roast uppercase tracking-wide">
-              Cooking Mode
+              Distraction-free Cooking Mode
             </div>
             <h2
               id="cooking-mode-title"
@@ -155,6 +209,22 @@ export function CookingModeModal({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {wakeLockSupported && (
+              <button
+                type="button"
+                onClick={() => void toggleWakeLock()}
+                aria-pressed={wakeLockActive}
+                title={wakeLockActive ? 'Screen will stay awake while cooking' : 'Keep screen awake while cooking'}
+                className={`inline-flex items-center gap-1.5 min-h-[38px] px-2.5 sm:px-3 rounded-xl text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  wakeLockActive
+                    ? 'bg-sage-soft text-sage border border-sage/30'
+                    : 'bg-oat text-espresso hover:bg-beige'
+                }`}
+              >
+                <Sun className="w-4 h-4 shrink-0" />
+                <span className="hidden md:inline">{wakeLockActive ? 'Screen on' : 'Keep awake'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowIngredients((v) => !v)}
@@ -207,11 +277,13 @@ export function CookingModeModal({
               </p>
 
               {/* Inline Step Timer */}
-              <div className="pt-2 flex flex-wrap items-center gap-2.5">
+              <div className="pt-2 space-y-2.5">
                 {timerSecondsLeft > 0 || timerFinished ? (
-                  <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-milk border border-walnut-line">
+                  <div className="inline-flex flex-wrap items-center gap-2 px-3.5 py-2.5 rounded-xl bg-milk border border-walnut-line">
                     <Timer className={`w-4 h-4 ${timerFinished ? 'text-sage' : 'text-roast'}`} />
                     <span
+                      role="status"
+                      aria-live="polite"
                       className={`text-sm font-semibold tabular-nums ${
                         timerFinished ? 'text-sage' : 'text-espresso'
                       }`}
@@ -219,14 +291,24 @@ export function CookingModeModal({
                       {timerFinished ? 'Timer done!' : formatTimer(timerSecondsLeft)}
                     </span>
                     {!timerFinished && (
-                      <button
-                        type="button"
-                        onClick={() => setTimerRunning((r) => !r)}
-                        aria-label={timerRunning ? 'Pause timer' : 'Resume timer'}
-                        className="p-1.5 rounded-lg bg-oat hover:bg-beige text-espresso cursor-pointer"
-                      >
-                        {timerRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setTimerRunning((r) => !r)}
+                          aria-label={timerRunning ? 'Pause timer' : 'Resume timer'}
+                          className="p-1.5 rounded-lg bg-oat hover:bg-beige text-espresso cursor-pointer"
+                        >
+                          {timerRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTimerSecondsLeft((prev) => prev + 60)}
+                          aria-label="Add one minute to timer"
+                          className="min-h-[30px] px-2 rounded-lg bg-oat hover:bg-beige text-xs font-medium text-espresso tabular-nums cursor-pointer"
+                        >
+                          +1m
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"
@@ -241,33 +323,70 @@ export function CookingModeModal({
                       <RotateCcw className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                ) : suggestedMinutes ? (
-                  <button
-                    type="button"
-                    onClick={() => startTimer(suggestedMinutes)}
-                    className="inline-flex items-center gap-2 min-h-[40px] px-4 rounded-xl bg-roast-soft text-roast hover:bg-beige text-sm font-medium transition-colors cursor-pointer"
-                  >
-                    <Timer className="w-4 h-4" />
-                    <span>Start {suggestedMinutes} min timer</span>
-                  </button>
                 ) : (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1.5 text-xs text-muted mr-1">
-                      <Timer className="w-3.5 h-3.5" />
-                      Timer:
-                    </span>
-                    {[5, 10, 15, 20].map((m) => (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {suggestedMinutes && (
                       <button
-                        key={m}
                         type="button"
-                        onClick={() => startTimer(m)}
-                        className="min-h-[34px] px-3 rounded-lg bg-oat hover:bg-beige text-xs font-medium text-espresso tabular-nums cursor-pointer"
+                        onClick={() => startTimer(suggestedMinutes)}
+                        className="inline-flex items-center gap-2 min-h-[38px] px-4 rounded-xl bg-roast-soft text-roast hover:bg-beige text-sm font-medium transition-colors cursor-pointer"
                       >
-                        {m}m
+                        <Timer className="w-4 h-4" />
+                        <span>Start {suggestedMinutes} min timer</span>
                       </button>
-                    ))}
+                    )}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {!suggestedMinutes && (
+                        <span className="inline-flex items-center gap-1.5 text-xs text-muted mr-1">
+                          <Timer className="w-3.5 h-3.5" />
+                          Timer:
+                        </span>
+                      )}
+                      {[5, 10, 15, 20].map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => startTimer(m)}
+                          className="min-h-[34px] px-3 rounded-lg bg-oat hover:bg-beige text-xs font-medium text-espresso tabular-nums cursor-pointer"
+                        >
+                          {m}m
+                        </button>
+                      ))}
+                    </div>
+                    <form
+                      className="inline-flex items-center gap-1.5"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const val = Number(customMinutes);
+                        if (Number.isFinite(val) && val >= 1 && val <= 240) {
+                          startTimer(val);
+                          setCustomMinutes('');
+                        }
+                      }}
+                    >
+                      <input
+                        type="number"
+                        min={1}
+                        max={240}
+                        value={customMinutes}
+                        onChange={(e) => setCustomMinutes(e.target.value)}
+                        placeholder="Custom"
+                        aria-label="Custom timer minutes"
+                        className="w-20 min-h-[34px] px-2.5 rounded-lg bg-milk border border-walnut-line text-xs text-espresso placeholder:text-muted tabular-nums"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!customMinutes}
+                        className="min-h-[34px] px-3 rounded-lg bg-espresso-btn hover:bg-espresso-hover text-milk text-xs font-medium cursor-pointer disabled:opacity-45"
+                      >
+                        Start
+                      </button>
+                    </form>
                   </div>
                 )}
+                <p className="text-[11px] text-muted hidden sm:block">
+                  Use Left / Right arrows to change steps, Space to pause the timer, Esc to exit.
+                </p>
               </div>
             </div>
 

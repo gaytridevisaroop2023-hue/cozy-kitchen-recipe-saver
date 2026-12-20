@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, Trash2, Upload, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Link2, Loader2, Plus, Trash2, Upload, X } from 'lucide-react';
 import {
   CARD_TONES,
   RECIPE_CATEGORIES,
@@ -14,7 +14,7 @@ import {
   type RecipeDraft,
 } from '../types/recipe';
 import { CAFE_PHOTOS } from '../data/starterRecipes';
-import { BLUEPRINT_LIMITS, sanitizeRecipeDraft } from '../lib/scaling';
+import { BLUEPRINT_LIMITS, isSafePhotoUrl, sanitizeRecipeDraft } from '../lib/scaling';
 import {
   compressImageFile,
   isFirebaseStorageUrl,
@@ -22,6 +22,7 @@ import {
   saveUploadedPhoto,
   uploadRecipeImageToCloud,
 } from '../lib/imageStore';
+import { validateImportUrl, type ImportedRecipeData } from '../lib/recipeImport';
 import { RecipePhoto } from './RecipePhoto';
 
 interface RecipeEditorModalProps {
@@ -95,6 +96,11 @@ export function RecipeEditorModal({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const [importUrl, setImportUrl] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -145,6 +151,78 @@ export function RecipeEditorModal({
 
   const updateIngredient = (idx: number, field: keyof Ingredient, value: string) => {
     setIngredients((prev) => prev.map((item, i) => (i === idx ? { ...item, [field]: value } : item)));
+  };
+
+  const handleImportFromUrl = async () => {
+    setImportError(null);
+    setImportStatus(null);
+    setError(null);
+
+    const validation = validateImportUrl(importUrl);
+    if (!validation.valid) {
+      setImportError(validation.error);
+      return;
+    }
+
+    setImporting(true);
+    try {
+      const response = await fetch('/api/import-recipe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: validation.url.toString() }),
+      });
+
+      let payload: { recipe?: ImportedRecipeData; error?: string } = {};
+      try {
+        payload = (await response.json()) as { recipe?: ImportedRecipeData; error?: string };
+      } catch {
+        payload = {};
+      }
+
+      if (!response.ok || !payload.recipe) {
+        setImportError(
+          payload.error || 'Could not import a recipe from that link. Please try another URL or enter it manually.'
+        );
+        return;
+      }
+
+      const imported = payload.recipe;
+      if (imported.title) setTitle(imported.title);
+      if (imported.subtitle) setSubtitle(imported.subtitle);
+      if (imported.category) setCategory(imported.category);
+      if (imported.prepMinutes >= 0) setPrepMinutes(String(imported.prepMinutes));
+      if (imported.cookMinutes >= 0) setCookMinutes(String(imported.cookMinutes));
+      if (imported.servings >= 1) setServings(String(imported.servings));
+      if (imported.source) setSource(imported.source);
+      if (imported.notes) setNotes(imported.notes);
+      if (imported.photoUrl && isSafePhotoUrl(imported.photoUrl)) {
+        setPhotoUrl(imported.photoUrl);
+        setPhotoKey('none');
+      }
+      if (imported.ingredients.length > 0) {
+        setIngredients(imported.ingredients);
+      }
+      if (imported.steps.length > 0) {
+        setSteps(imported.steps);
+      }
+
+      if (imported.isPartial) {
+        setImportStatus(
+          'Imported basic details from that page. Please review and fill in any missing ingredients or steps before saving.'
+        );
+      } else {
+        setImportStatus(
+          `Imported "${imported.title}" (${imported.ingredients.length} ingredients, ${imported.steps.length} steps). Review everything before saving.`
+        );
+      }
+      setImportUrl('');
+    } catch {
+      setImportError(
+        'Could not reach the importer right now. Check your connection or enter the recipe manually.'
+      );
+    } finally {
+      setImporting(false);
+    }
   };
 
   const moveStep = (idx: number, delta: -1 | 1) => {
@@ -246,6 +324,56 @@ export function RecipeEditorModal({
               className="p-3.5 rounded-xl bg-[#F8E9E6] text-[#7A241C] text-sm border border-[#EBCBC5]"
             >
               {error}
+            </div>
+          )}
+
+          {!initialRecipe && (
+            <div className="p-4 rounded-2xl bg-cream border border-walnut-line space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-espresso">
+                <Link2 className="w-3.5 h-3.5 text-roast" />
+                <label htmlFor="rc-import-url">Import from a recipe URL</label>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  id="rc-import-url"
+                  type="url"
+                  value={importUrl}
+                  onChange={(e) => {
+                    setImportUrl(e.target.value);
+                    if (importError) setImportError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleImportFromUrl();
+                    }
+                  }}
+                  placeholder="https://example.com/recipes/chicken-biryani"
+                  className="flex-1 min-w-0 min-h-[42px] px-3.5 rounded-xl bg-milk border border-walnut-line text-sm text-espresso placeholder:text-muted"
+                />
+                <button
+                  type="button"
+                  disabled={importing || !importUrl.trim()}
+                  onClick={() => void handleImportFromUrl()}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 rounded-xl bg-oat hover:bg-beige text-espresso text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55"
+                >
+                  {importing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {importing ? 'Importing...' : 'Import recipe'}
+                </button>
+              </div>
+              <p className="text-[11px] text-muted">
+                Paste any public recipe web link to fill in the title, ingredients, steps, and times automatically.
+              </p>
+              {importError && (
+                <p role="alert" className="text-xs font-medium text-[#8F2D24]">
+                  {importError}
+                </p>
+              )}
+              {importStatus && (
+                <p role="status" className="text-xs font-medium text-sage">
+                  {importStatus}
+                </p>
+              )}
             </div>
           )}
 

@@ -51,6 +51,8 @@ import {
   type RecipeCategory,
   type RecipeCollection,
   type RecipeDraft,
+  type RecipeReview,
+  type ReviewSummary,
   type SharedRecipe,
   type UnitSystem,
   type UserProfile,
@@ -88,6 +90,8 @@ import {
   analyzeRecipeIngredients,
   buildGuestStarterGroceries,
   computeGroceryMerge,
+  consolidateGroceryList,
+  countCombinableDuplicates,
   formatGroceryLabel,
   parsePantryTerms,
   type RecipeIngredientAnalysis,
@@ -114,7 +118,7 @@ import { SharedRecipeView } from './components/SharedRecipeView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
-type SortOption = 'newest' | 'oldest' | 'quickest' | 'title' | 'most-cooked';
+type SortOption = 'newest' | 'oldest' | 'quickest' | 'title' | 'most-cooked' | 'highest-rated';
 
 const GUEST_RECIPES_KEY = 'cupboard_guest_recipes_v3';
 const LEGACY_GUEST_RECIPES_KEY = 'cupboard_guest_recipes_v2';
@@ -122,6 +126,7 @@ const GUEST_STARTER_BACKFILL_KEY = 'cupboard_starters_added_v6';
 const GUEST_NOTEBOOKS_KEY = 'cupboard_guest_notebooks_v2';
 const GUEST_GROCERIES_KEY = 'cupboard_guest_groceries_v3';
 const LEGACY_GUEST_GROCERIES_KEY = 'cupboard_guest_groceries_v2';
+const GUEST_REVIEWS_KEY = 'cupboard_guest_reviews_v1';
 
 function toMillis(val: unknown): number {
   if (!val) return 0;
@@ -241,6 +246,17 @@ function loadGuestGroceries(): GroceryItem[] {
   }
 }
 
+function loadGuestReviews(): RecipeReview[] {
+  try {
+    const raw = localStorage.getItem(GUEST_REVIEWS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 300) : [];
+  } catch {
+    return [];
+  }
+}
+
 function getHashRoute(): {
   recipeId: string | null;
   shareId: string | null;
@@ -274,6 +290,7 @@ function RecipeBoxApp() {
   const [cloudRecipes, setCloudRecipes] = useState<Recipe[]>([]);
   const [cloudNotebooks, setCloudNotebooks] = useState<RecipeCollection[]>([]);
   const [cloudGroceries, setCloudGroceries] = useState<GroceryItem[]>([]);
+  const [cloudReviews, setCloudReviews] = useState<RecipeReview[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
   const [cloudRecipesLoaded, setCloudRecipesLoaded] = useState(false);
 
@@ -281,6 +298,7 @@ function RecipeBoxApp() {
   const [guestRecipes, setGuestRecipes] = useState<Recipe[]>(() => loadGuestRecipes());
   const [guestNotebooks, setGuestNotebooks] = useState<RecipeCollection[]>(() => loadGuestNotebooks());
   const [guestGroceries, setGuestGroceries] = useState<GroceryItem[]>(() => loadGuestGroceries());
+  const [guestReviews, setGuestReviews] = useState<RecipeReview[]>(() => loadGuestReviews());
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('recipes');
   const [selectedCategory, setSelectedCategory] = useState<RecipeCategory | 'All'>('All');
@@ -474,6 +492,7 @@ function RecipeBoxApp() {
         setCloudRecipes([]);
         setCloudNotebooks([]);
         setCloudGroceries([]);
+        setCloudReviews([]);
         setCloudShares([]);
         setDataLoading(false);
         setCloudRecipesLoaded(false);
@@ -508,6 +527,14 @@ function RecipeBoxApp() {
       // Ignore quota errors
     }
   }, [guestGroceries]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(GUEST_REVIEWS_KEY, JSON.stringify(guestReviews));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [guestReviews]);
 
   const uid = user?.uid ?? null;
   const userDisplayName = user?.displayName ?? '';
@@ -829,21 +856,84 @@ function RecipeBoxApp() {
       }
     );
 
+    const reviewsPath = `users/${uid}/reviews`;
+    const reviewsQuery = query(
+      collection(db, reviewsPath),
+      where('ownerId', '==', uid),
+      limit(300)
+    );
+    const unsubReviews = onSnapshot(
+      reviewsQuery,
+      (snapshot) => {
+        const list: RecipeReview[] = snapshot.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: docSnap.id,
+            ownerId: String(d.ownerId || uid),
+            recipeId: String(d.recipeId || ''),
+            rating: Number(d.rating || 0),
+            comment: String(d.comment || ''),
+            authorName: String(d.authorName || 'Home Cook'),
+            createdAt: toMillis(d.createdAt),
+            updatedAt: toMillis(d.updatedAt),
+          };
+        });
+        setCloudReviews(list);
+      },
+      (error) => {
+        if (isQuotaError(error)) return;
+        try {
+          handleFirestoreError(error, OperationType.LIST, reviewsPath);
+        } catch {
+          // Non-blocking: reviews remain empty if unavailable
+        }
+      }
+    );
+
     return () => {
       unsubRecipes();
       unsubNotebooks();
       unsubGroceries();
       unsubShares();
       unsubWorkspace();
+      unsubReviews();
     };
   }, [authReady, uid, userEmailVerified]);
 
   const activeRecipes = cloudEnabled ? cloudRecipes : guestRecipes;
   const activeNotebooks = cloudEnabled ? cloudNotebooks : guestNotebooks;
   const activeGroceries = cloudEnabled ? cloudGroceries : guestGroceries;
+  const activeReviews = cloudEnabled ? cloudReviews : guestReviews;
   const groceryUncheckedCount = activeGroceries.filter((g) => !g.checked).length;
+  const duplicateGroceryCount = useMemo(
+    () => countCombinableDuplicates(activeGroceries.filter((g) => !g.checked)),
+    [activeGroceries]
+  );
   const totalFavorites = activeRecipes.filter((r) => r.isFavorite).length;
   const totalCookedCount = activeRecipes.reduce((sum, r) => sum + (r.timesCooked || 0), 0);
+
+  const reviewsByRecipeId = useMemo(() => {
+    const map: Record<string, RecipeReview[]> = {};
+    for (const review of activeReviews) {
+      if (!review.recipeId) continue;
+      if (!map[review.recipeId]) map[review.recipeId] = [];
+      map[review.recipeId].push(review);
+    }
+    return map;
+  }, [activeReviews]);
+
+  const reviewSummaryByRecipeId = useMemo(() => {
+    const map: Record<string, ReviewSummary> = {};
+    for (const [recipeId, list] of Object.entries(reviewsByRecipeId)) {
+      if (list.length === 0) continue;
+      const sum = list.reduce((acc, r) => acc + r.rating, 0);
+      map[recipeId] = {
+        average: Math.round((sum / list.length) * 10) / 10,
+        count: list.length,
+      };
+    }
+    return map;
+  }, [reviewsByRecipeId]);
 
   const sharedBySourceId = useMemo(() => {
     const map: Record<string, SharedRecipe> = {};
@@ -904,6 +994,12 @@ function RecipeBoxApp() {
       if (sortBy === 'most-cooked') {
         return (b.timesCooked || 0) - (a.timesCooked || 0);
       }
+      if (sortBy === 'highest-rated') {
+        const ra = reviewSummaryByRecipeId[a.id]?.average ?? 0;
+        const rb = reviewSummaryByRecipeId[b.id]?.average ?? 0;
+        if (rb !== ra) return rb - ra;
+        return (reviewSummaryByRecipeId[b.id]?.count ?? 0) - (reviewSummaryByRecipeId[a.id]?.count ?? 0);
+      }
       return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
     };
 
@@ -931,6 +1027,7 @@ function RecipeBoxApp() {
     selectedDietaryFilters,
     activeSearchTerms,
     sortBy,
+    reviewSummaryByRecipeId,
   ]);
 
   const everydaySuggestions = useMemo(() => {
@@ -1533,6 +1630,7 @@ function RecipeBoxApp() {
         await deleteUploadedPhoto(recipe.photoKey);
       }
       setGuestRecipes((prev) => prev.filter((r) => r.id !== recipe.id));
+      setGuestReviews((prev) => prev.filter((rev) => rev.recipeId !== recipe.id));
       if (selectedRecipeId === recipe.id) setSelectedRecipeId(null);
       showToast('Recipe removed.');
       return;
@@ -1540,11 +1638,15 @@ function RecipeBoxApp() {
     const path = `users/${uid}/recipes/${recipe.id}`;
     try {
       const existingShare = sharedBySourceId[recipe.id];
+      const recipeReviews = cloudReviews.filter((rev) => rev.recipeId === recipe.id);
       const batch = writeBatch(db);
       batch.delete(doc(db, 'users', uid, 'recipes', recipe.id));
       if (existingShare) {
         batch.delete(doc(db, 'sharedRecipes', existingShare.shareId));
       }
+      recipeReviews.forEach((rev) => {
+        batch.delete(doc(db, 'users', uid, 'reviews', rev.id));
+      });
       await batch.commit();
       if (recipe.photoKey.startsWith('upload_')) {
         await deleteUploadedPhoto(recipe.photoKey);
@@ -1845,6 +1947,115 @@ function RecipeBoxApp() {
     }
   };
 
+  // ---------- Recipe Ratings & Reviews CRUD ----------
+  const handleAddReview = async (
+    recipe: Recipe,
+    input: { rating: number; comment: string; authorName: string }
+  ) => {
+    const cleanRating = Math.min(5, Math.max(1, Math.round(input.rating)));
+    const cleanComment = input.comment.trim().slice(0, 600);
+    const cleanAuthor = input.authorName.trim().slice(0, 80) || 'Home Cook';
+    const id = makeDocId('rev');
+    const now = Date.now();
+
+    if (!cloudEnabled || !uid) {
+      const created: RecipeReview = {
+        id,
+        ownerId: 'local',
+        recipeId: recipe.id,
+        rating: cleanRating,
+        comment: cleanComment,
+        authorName: cleanAuthor,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setGuestReviews((prev) => [created, ...prev]);
+      showToast('Review saved.');
+      return;
+    }
+
+    const path = `users/${uid}/reviews/${id}`;
+    try {
+      await setDoc(doc(db, 'users', uid, 'reviews', id), {
+        ownerId: uid,
+        recipeId: recipe.id,
+        rating: cleanRating,
+        comment: cleanComment,
+        authorName: cleanAuthor,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      showToast('Review saved to your cloud box.');
+    } catch (error) {
+      reportCloudError(
+        error,
+        OperationType.CREATE,
+        path,
+        'Could not save your review right now.',
+        true
+      );
+    }
+  };
+
+  const handleUpdateReview = async (
+    review: RecipeReview,
+    input: { rating: number; comment: string }
+  ) => {
+    const cleanRating = Math.min(5, Math.max(1, Math.round(input.rating)));
+    const cleanComment = input.comment.trim().slice(0, 600);
+
+    if (!cloudEnabled || !uid) {
+      setGuestReviews((prev) =>
+        prev.map((r) =>
+          r.id === review.id
+            ? { ...r, rating: cleanRating, comment: cleanComment, updatedAt: Date.now() }
+            : r
+        )
+      );
+      showToast('Review updated.');
+      return;
+    }
+
+    const path = `users/${uid}/reviews/${review.id}`;
+    try {
+      await updateDoc(doc(db, 'users', uid, 'reviews', review.id), {
+        rating: cleanRating,
+        comment: cleanComment,
+        updatedAt: serverTimestamp(),
+      });
+      showToast('Review updated.');
+    } catch (error) {
+      reportCloudError(
+        error,
+        OperationType.UPDATE,
+        path,
+        'Could not update your review right now.',
+        true
+      );
+    }
+  };
+
+  const handleDeleteReview = async (review: RecipeReview) => {
+    if (!cloudEnabled || !uid) {
+      setGuestReviews((prev) => prev.filter((r) => r.id !== review.id));
+      showToast('Review deleted.');
+      return;
+    }
+    const path = `users/${uid}/reviews/${review.id}`;
+    try {
+      await deleteDoc(doc(db, 'users', uid, 'reviews', review.id));
+      showToast('Review deleted.');
+    } catch (error) {
+      reportCloudError(
+        error,
+        OperationType.DELETE,
+        path,
+        'Could not remove that review right now.',
+        true
+      );
+    }
+  };
+
   // ---------- Notebooks CRUD ----------
   const handleCreateNotebook = async (data: {
     name: string;
@@ -1924,45 +2135,13 @@ function RecipeBoxApp() {
   };
 
   // ---------- Grocery CRUD ----------
-  const handleAddGroceryItem = async (label: string, recipeTitle = '') => {
+  const handleAddGroceryItem = async (
+    label: string,
+    recipeTitle = ''
+  ): Promise<{ addedCount: number; mergedCount: number }> => {
     const cleanLabel = label.trim().slice(0, BLUEPRINT_LIMITS.groceryLabelMax);
-    if (!cleanLabel) return;
-    if (!cloudEnabled || !uid) {
-      const next: GroceryItem = {
-        id: makeDocId('gro'),
-        ownerId: 'local',
-        label: cleanLabel,
-        recipeTitle: recipeTitle.slice(0, 100),
-        checked: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-      setGuestGroceries((prev) => [next, ...prev]);
-      showToast('Added to market list.');
-      return;
-    }
-
-    const id = makeDocId('gro');
-    const path = `users/${uid}/groceries/${id}`;
-    try {
-      await setDoc(doc(db, 'users', uid, 'groceries', id), {
-        ownerId: uid,
-        label: cleanLabel,
-        recipeTitle: recipeTitle.slice(0, 100),
-        checked: false,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      showToast('Added to market list.');
-    } catch (error) {
-      reportCloudError(
-        error,
-        OperationType.CREATE,
-        path,
-        'Could not add that item right now.',
-        true
-      );
-    }
+    if (!cleanLabel) return { addedCount: 0, mergedCount: 0 };
+    return applySmartGroceryMerge([{ label: cleanLabel, recipeTitle }]);
   };
 
   const handleAddIngredientsToGroceries = async (
@@ -2232,6 +2411,63 @@ function RecipeBoxApp() {
     }
   };
 
+  const handleCombineDuplicateGroceries = async (): Promise<{ mergedCount: number }> => {
+    const unchecked = activeGroceries.filter((g) => !g.checked);
+    const { updates, deleteIds, mergedCount } = consolidateGroceryList(unchecked);
+    if (mergedCount === 0) {
+      return { mergedCount: 0 };
+    }
+
+    if (!cloudEnabled || !uid) {
+      const now = Date.now();
+      const deleteSet = new Set(deleteIds);
+      const updateMap = new Map(updates.map((u) => [u.item.id, u]));
+      setGuestGroceries((prev) =>
+        prev
+          .filter((g) => !deleteSet.has(g.id))
+          .map((g) => {
+            const patch = updateMap.get(g.id);
+            if (!patch) return g;
+            return {
+              ...g,
+              label: patch.nextLabel,
+              recipeTitle: patch.nextRecipeTitle,
+              updatedAt: now,
+            };
+          })
+      );
+      showToast(`Combined ${mergedCount} duplicate ${mergedCount === 1 ? 'item' : 'items'}.`);
+      return { mergedCount };
+    }
+
+    const batch = writeBatch(db);
+    updates.forEach((patch) => {
+      batch.update(doc(db, 'users', uid, 'groceries', patch.item.id), {
+        label: patch.nextLabel,
+        recipeTitle: patch.nextRecipeTitle,
+        checked: Boolean(patch.item.checked),
+        updatedAt: serverTimestamp(),
+      });
+    });
+    deleteIds.forEach((id) => {
+      batch.delete(doc(db, 'users', uid, 'groceries', id));
+    });
+    try {
+      await batch.commit();
+      showToast(`Combined ${mergedCount} duplicate ${mergedCount === 1 ? 'item' : 'items'}.`);
+      return { mergedCount };
+    } catch (error) {
+      reportCloudError(
+        error,
+        OperationType.WRITE,
+        `users/${uid}/groceries`,
+        'Could not combine duplicate items right now.',
+        true
+      );
+      return { mergedCount: 0 };
+    }
+  };
+
   const handleSelectTab = (tab: ActiveTab) => {
     if (incomingShareId || incomingLocalSharePayload) {
       handleExitSharedView();
@@ -2418,9 +2654,19 @@ function RecipeBoxApp() {
         {cloudEnabled && cloudSyncError && (
           <div
             role="alert"
-            className="no-print px-4 py-3 rounded-xl bg-[#F8E9E6] border border-[#EBCBC5] text-[#7A241C] text-xs sm:text-[13px]"
+            className="no-print px-4 py-3 rounded-xl bg-[#F8E9E6] border border-[#EBCBC5] text-[#7A241C] text-xs sm:text-[13px] flex flex-wrap items-center justify-between gap-3"
           >
-            {cloudSyncError}
+            <span>{cloudSyncError}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setCloudSyncError(null);
+                void testConnection();
+              }}
+              className="min-h-[32px] px-3 rounded-lg bg-milk border border-[#EBCBC5] text-[#7A241C] font-medium hover:bg-cream cursor-pointer whitespace-nowrap"
+            >
+              Retry
+            </button>
           </div>
         )}
 
@@ -2464,6 +2710,9 @@ function RecipeBoxApp() {
           <RecipeDetailView
             recipe={selectedRecipe}
             notebooks={activeNotebooks}
+            reviews={reviewsByRecipeId[selectedRecipe.id] ?? []}
+            defaultAuthorName={cookFirstName === 'friend' ? 'Home Cook' : cookFirstName}
+            isCloudSynced={cloudEnabled}
             isShared={Boolean(sharedBySourceId[selectedRecipe.id])}
             initialPantryQuery={searchQuery}
             onBack={() => setSelectedRecipeId(null)}
@@ -2478,6 +2727,9 @@ function RecipeBoxApp() {
             onAssignNotebook={handleAssignNotebook}
             onUpdateNotes={handleUpdateRecipeNotes}
             onAddIngredientsToGroceries={handleAddIngredientsToGroceries}
+            onAddReview={handleAddReview}
+            onUpdateReview={handleUpdateReview}
+            onDeleteReview={handleDeleteReview}
           />
         ) : (
           <>
@@ -2949,6 +3201,7 @@ function RecipeBoxApp() {
                           <option value="newest">Newest first</option>
                           <option value="oldest">Oldest first</option>
                           <option value="quickest">Cooking time (quickest)</option>
+                          <option value="highest-rated">Highest rated</option>
                           <option value="most-cooked">Most cooked</option>
                           <option value="title">Recipe name (A–Z)</option>
                         </select>
@@ -3246,6 +3499,7 @@ function RecipeBoxApp() {
                             notebookName={recipe.collectionId ? notebookNameMap[recipe.collectionId] : undefined}
                             matchedLabel={matchedLabel}
                             matchSummary={matchSummary}
+                            reviewSummary={reviewSummaryByRecipeId[recipe.id]}
                             onAddMissingToGroceries={handleAddIngredientsToGroceries}
                             onOpen={(r) => setSelectedRecipeId(r.id)}
                             onEdit={(r) => {
@@ -3296,11 +3550,13 @@ function RecipeBoxApp() {
             {activeTab === 'groceries' && (
               <GroceriesView
                 items={activeGroceries}
+                duplicateCount={duplicateGroceryCount}
                 onAddItem={(label, recipeTitle) => handleAddGroceryItem(label, recipeTitle)}
                 onUpdateItem={handleUpdateGroceryItem}
                 onToggleItem={handleToggleGroceryItem}
                 onDeleteItem={handleDeleteGroceryItem}
                 onClearChecked={handleClearCheckedGroceries}
+                onCombineDuplicates={handleCombineDuplicateGroceries}
                 onLoadStarterStaples={handleLoadStarterGroceries}
               />
             )}

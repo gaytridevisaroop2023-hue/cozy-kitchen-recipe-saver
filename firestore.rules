@@ -192,6 +192,18 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidRecipeReview(data, userId) {
+      return data.keys().hasAll(['ownerId', 'recipeId', 'rating', 'comment', 'authorName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'recipeId', 'rating', 'comment', 'authorName', 'createdAt', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId) &&
+        data.recipeId is string && isValidId(data.recipeId) &&
+        data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+        data.comment is string && data.comment.size() <= 600 &&
+        data.authorName is string && data.authorName.size() <= 80 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     match /users/{userId}/profile/{profileId} {
       allow get: if isValidId(userId) && profileId == 'info' && isOwner(userId);
       allow list: if false;
@@ -283,6 +295,23 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['mealPlan', 'recentRecipeIds', 'updatedAt']);
       allow delete: if isVerified() && isValidId(userId) && metaId == 'workspace' && isOwner(userId);
+    }
+
+    match /users/{userId}/reviews/{reviewId} {
+      allow get: if isValidId(userId) && isValidId(reviewId) && isOwner(userId);
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(userId) && isValidId(reviewId) && isOwner(userId)
+        && isValidRecipeReview(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isValidId(reviewId) && isOwner(userId)
+        && isValidRecipeReview(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().recipeId == existing().recipeId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'comment', 'authorName', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(userId) && isValidId(reviewId) && isOwner(userId);
     }
 
     match /sharedRecipes/{shareId} {

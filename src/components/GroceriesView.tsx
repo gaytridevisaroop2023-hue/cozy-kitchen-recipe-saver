@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Pencil, Plus, ShoppingBasket, Trash2, X } from 'lucide-react';
+import { Check, Layers, Pencil, Plus, ShoppingBasket, Trash2, X } from 'lucide-react';
 import type { GroceryItem } from '../types/recipe';
 import { BLUEPRINT_LIMITS } from '../lib/scaling';
 import {
@@ -11,21 +11,28 @@ import {
 
 interface GroceriesViewProps {
   items: GroceryItem[];
-  onAddItem: (label: string, recipeTitle?: string) => Promise<void>;
+  duplicateCount?: number;
+  onAddItem: (
+    label: string,
+    recipeTitle?: string
+  ) => Promise<{ addedCount: number; mergedCount: number } | void>;
   onUpdateItem: (item: GroceryItem, nextLabel: string) => Promise<void>;
   onToggleItem: (item: GroceryItem) => Promise<void>;
   onDeleteItem: (item: GroceryItem) => Promise<void>;
   onClearChecked: () => Promise<void>;
+  onCombineDuplicates?: () => Promise<{ mergedCount: number }>;
   onLoadStarterStaples: () => Promise<void>;
 }
 
 export function GroceriesView({
   items,
+  duplicateCount = 0,
   onAddItem,
   onUpdateItem,
   onToggleItem,
   onDeleteItem,
   onClearChecked,
+  onCombineDuplicates,
   onLoadStarterStaples,
 }: GroceriesViewProps) {
   const [newQty, setNewQty] = useState('');
@@ -33,7 +40,9 @@ export function GroceriesView({
   const [newName, setNewName] = useState('');
   const [adding, setAdding] = useState(false);
   const [loadingStaples, setLoadingStaples] = useState(false);
+  const [combining, setCombining] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
+  const [listStatus, setListStatus] = useState<string | null>(null);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editQty, setEditQty] = useState('');
@@ -61,12 +70,20 @@ export function GroceriesView({
     const label = formatGroceryLabel(newQty, newUnit, newName);
     if (!label) return;
     setAddError(null);
+    setListStatus(null);
     setAdding(true);
     try {
-      await onAddItem(label);
+      const result = await onAddItem(label);
       setNewQty('');
       setNewUnit('');
       setNewName('');
+      if (result && result.mergedCount > 0) {
+        setListStatus('Combined with a matching item already on your list.');
+      } else if (result && result.addedCount === 0 && result.mergedCount === 0) {
+        setListStatus('That exact item is already on your list.');
+      } else {
+        setListStatus(`Added "${label}" to your list.`);
+      }
     } catch {
       setAddError('Could not add that item right now. Please try again.');
     } finally {
@@ -76,10 +93,35 @@ export function GroceriesView({
 
   const handleQuickAddStaple = async (qty: string, unit: string, name: string) => {
     setAddError(null);
+    setListStatus(null);
     try {
-      await onAddItem(formatGroceryLabel(qty, unit, name), 'Kitchen staple');
+      const result = await onAddItem(formatGroceryLabel(qty, unit, name), 'Kitchen staple');
+      if (result && result.mergedCount > 0) {
+        setListStatus(`Combined ${name} with a matching item on your list.`);
+      }
     } catch {
       setAddError('Could not add that staple right now.');
+    }
+  };
+
+  const handleCombineDuplicates = async () => {
+    if (!onCombineDuplicates || combining) return;
+    setAddError(null);
+    setListStatus(null);
+    setCombining(true);
+    try {
+      const { mergedCount } = await onCombineDuplicates();
+      if (mergedCount > 0) {
+        setListStatus(
+          `Combined ${mergedCount} duplicate ${mergedCount === 1 ? 'entry' : 'entries'} into matching items.`
+        );
+      } else {
+        setListStatus('No duplicate items found to combine.');
+      }
+    } catch {
+      setAddError('Could not combine duplicate items right now.');
+    } finally {
+      setCombining(false);
     }
   };
 
@@ -294,6 +336,19 @@ export function GroceriesView({
         </div>
 
         <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+          {duplicateCount > 0 && onCombineDuplicates && (
+            <button
+              type="button"
+              disabled={combining}
+              onClick={handleCombineDuplicates}
+              className="inline-flex items-center gap-1.5 min-h-[42px] px-4 rounded-xl bg-sage-soft border border-sage/25 text-sage hover:opacity-90 text-xs font-medium whitespace-nowrap cursor-pointer disabled:opacity-60"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              {combining
+                ? 'Combining...'
+                : `Combine duplicates (${duplicateCount})`}
+            </button>
+          )}
           {quickStaples.length > 0 && items.length === 0 && (
             <button
               type="button"
@@ -365,6 +420,11 @@ export function GroceriesView({
         {addError && (
           <p role="alert" className="text-xs text-[#8F2D24] font-medium px-1">
             {addError}
+          </p>
+        )}
+        {listStatus && !addError && (
+          <p role="status" aria-live="polite" className="text-xs text-sage font-medium px-1">
+            {listStatus}
           </p>
         )}
 
