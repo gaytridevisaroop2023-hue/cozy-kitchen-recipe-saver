@@ -437,6 +437,9 @@ const PANTRY_SYNONYMS: Record<string, string[]> = {
   khichdi: ['khichri', 'khidchdi'],
   khidchdi: ['khichdi', 'khichri'],
   khichri: ['khichdi'],
+  pulao: ['pulav', 'pilaf'],
+  pulav: ['pulao', 'pilaf'],
+  pilaf: ['pulao', 'pulav'],
 };
 
 export function parsePantryTerms(raw: string): string[] {

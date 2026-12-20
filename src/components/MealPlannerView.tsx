@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarDays, Plus, Search, ShoppingBasket, Trash2, X } from 'lucide-react';
+import { CalendarDays, Plus, RefreshCw, Search, ShoppingBasket, Trash2, X } from 'lucide-react';
 import {
   MEAL_SLOTS,
   WEEK_DAYS,
@@ -229,14 +229,29 @@ export function MealPlannerView({
                               </div>
                             </div>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => onRemoveSlot(day, slot.id)}
-                            aria-label={`Remove ${recipe.title} from ${day} ${slot.label}`}
-                            className="min-h-[30px] min-w-[30px] flex items-center justify-center rounded-lg text-muted hover:text-[#8F2D24] hover:bg-oat/60 shrink-0 cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPickingSlot({ day, slot: slot.id });
+                                setPickerSearch('');
+                              }}
+                              aria-label={`Change ${day} ${slot.label} recipe`}
+                              title="Change recipe"
+                              className="min-h-[30px] min-w-[30px] flex items-center justify-center rounded-lg text-muted hover:text-espresso hover:bg-oat/60 cursor-pointer"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onRemoveSlot(day, slot.id)}
+                              aria-label={`Remove ${recipe.title} from ${day} ${slot.label}`}
+                              title="Remove"
+                              className="min-h-[30px] min-w-[30px] flex items-center justify-center rounded-lg text-muted hover:text-[#8F2D24] hover:bg-oat/60 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
                       ) : (
                         <button

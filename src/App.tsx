@@ -37,7 +37,9 @@ import {
   X,
 } from 'lucide-react';
 import {
+  MEAL_SLOTS,
   RECIPE_CATEGORIES,
+  WEEK_DAYS,
   formatDifficultyLabel,
   normalizeCategory,
   type ActiveTab,
@@ -109,7 +111,7 @@ type SortOption = 'newest' | 'oldest' | 'quickest' | 'title' | 'most-cooked';
 
 const GUEST_RECIPES_KEY = 'cupboard_guest_recipes_v3';
 const LEGACY_GUEST_RECIPES_KEY = 'cupboard_guest_recipes_v2';
-const GUEST_STARTER_BACKFILL_KEY = 'cupboard_starters_added_v5';
+const GUEST_STARTER_BACKFILL_KEY = 'cupboard_starters_added_v6';
 const GUEST_NOTEBOOKS_KEY = 'cupboard_guest_notebooks_v2';
 const GUEST_GROCERIES_KEY = 'cupboard_guest_groceries_v3';
 const LEGACY_GUEST_GROCERIES_KEY = 'cupboard_guest_groceries_v2';
@@ -888,6 +890,30 @@ function RecipeBoxApp() {
     return visibleRecipes.filter((r) => !everydayIds.has(r.id));
   }, [showEverydaySection, everydaySuggestions, visibleRecipes]);
 
+  const recentlyAddedRecipes = useMemo(
+    () => [...activeRecipes].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)).slice(0, 3),
+    [activeRecipes]
+  );
+
+  const mealPlanSummary = useMemo(() => {
+    const byId = new Map(activeRecipes.map((r) => [r.id, r]));
+    let count = 0;
+    let nextLabel: string | null = null;
+    for (const day of WEEK_DAYS) {
+      for (const slot of MEAL_SLOTS) {
+        const rid = mealPlan[`${day}:${slot.id}`];
+        const found = rid ? byId.get(rid) : undefined;
+        if (found) {
+          count += 1;
+          if (!nextLabel) {
+            nextLabel = `${day.slice(0, 3)} ${slot.label}: ${found.title}`;
+          }
+        }
+      }
+    }
+    return { count, nextLabel };
+  }, [activeRecipes, mealPlan]);
+
   // Scoped local persistence for Recently Viewed recipes & Weekly Meal Plan
   const storageScope = user?.uid || 'guest';
   const recentStorageKey = `cupboard_recent_recipes_v1_${storageScope}`;
@@ -949,8 +975,9 @@ function RecipeBoxApp() {
   };
 
   const handleAssignMealSlot = (day: WeekDay, slot: MealSlot, recipeId: string) => {
+    const existed = Boolean(mealPlan[`${day}:${slot}`]);
     persistMealPlan((prev) => ({ ...prev, [`${day}:${slot}`]: recipeId }));
-    showToast(`Added to ${day} ${slot}.`);
+    showToast(existed ? `Updated ${day} ${slot}.` : `Added to ${day} ${slot}.`);
   };
 
   const handleRemoveMealSlot = (day: WeekDay, slot: MealSlot) => {
@@ -1114,6 +1141,7 @@ function RecipeBoxApp() {
       'starter-masala-khichdi',
       'starter-aloo-curry',
       'starter-vegetable-sandwiches',
+      'starter-vegetable-pulao',
     ]);
     return STARTER_RECIPES.filter(
       (s) =>
@@ -2426,6 +2454,108 @@ function RecipeBoxApp() {
                         </div>
                       </div>
                     </section>
+
+                    {/* Quiet Editorial Kitchen Overview Strip */}
+                    {!searchQuery && selectedCategory === 'All' && (
+                      <section
+                        aria-label="Kitchen overview"
+                        className="bg-milk border border-walnut-line rounded-2xl overflow-hidden animate-fade-up"
+                      >
+                        <div className="grid grid-cols-2 lg:grid-cols-4">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              document
+                                .getElementById('recipe-shelf')
+                                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }}
+                            className="p-4 sm:p-5 text-left hover:bg-cream/65 transition-colors cursor-pointer min-w-0 border-b lg:border-b-0 border-r border-walnut-line/75"
+                          >
+                            <div className="text-xs font-medium text-muted">Total recipes</div>
+                            <div className="font-display text-2xl sm:text-[28px] font-semibold text-espresso tabular-nums mt-0.5 leading-tight">
+                              {activeRecipes.length}
+                            </div>
+                            <div className="text-[11.5px] text-umber mt-1 truncate">
+                              Saved in your box
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSelectTab('favorites')}
+                            className="p-4 sm:p-5 text-left hover:bg-cream/65 transition-colors cursor-pointer min-w-0 border-b lg:border-b-0 lg:border-r border-walnut-line/75"
+                          >
+                            <div className="text-xs font-medium text-muted">Favourites</div>
+                            <div className="font-display text-2xl sm:text-[28px] font-semibold text-roast tabular-nums mt-0.5 leading-tight">
+                              {totalFavorites}
+                            </div>
+                            <div className="text-[11.5px] text-umber mt-1 truncate">
+                              {totalFavorites === 0 ? 'Tap heart to save dishes' : 'Go-to home favourites'}
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSelectTab('planner')}
+                            className="p-4 sm:p-5 text-left hover:bg-cream/65 transition-colors cursor-pointer min-w-0 border-r border-walnut-line/75"
+                          >
+                            <div className="text-xs font-medium text-muted">Meal plan</div>
+                            <div className="font-display text-2xl sm:text-[28px] font-semibold text-sage tabular-nums mt-0.5 leading-tight">
+                              {mealPlanSummary.count}
+                            </div>
+                            <div className="text-[11.5px] text-umber mt-1 truncate">
+                              {mealPlanSummary.nextLabel || 'Plan your week ahead'}
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSelectTab('groceries')}
+                            className="p-4 sm:p-5 text-left hover:bg-cream/65 transition-colors cursor-pointer min-w-0"
+                          >
+                            <div className="text-xs font-medium text-muted">Market list</div>
+                            <div className="font-display text-2xl sm:text-[28px] font-semibold text-espresso tabular-nums mt-0.5 leading-tight">
+                              {groceryUncheckedCount}
+                            </div>
+                            <div className="text-[11.5px] text-umber mt-1 truncate">
+                              {groceryUncheckedCount === 0 ? 'Pantry all stocked' : 'Items left to pick up'}
+                            </div>
+                          </button>
+                        </div>
+
+                        {recentlyAddedRecipes.length > 0 && (
+                          <div className="px-4 sm:px-5 py-3 bg-cream/55 border-t border-walnut-line/75 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4">
+                            <span className="text-[11.5px] font-medium text-muted shrink-0">
+                              Recently added
+                            </span>
+                            <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
+                              {recentlyAddedRecipes.map((rec) => (
+                                <button
+                                  key={rec.id}
+                                  type="button"
+                                  onClick={() => setSelectedRecipeId(rec.id)}
+                                  className="inline-flex items-center gap-2 pr-2.5 pl-1 py-1 rounded-xl bg-milk border border-walnut-line/80 hover:border-caramel/55 text-xs text-espresso transition-colors cursor-pointer max-w-full"
+                                >
+                                  <span className="w-6 h-6 rounded-lg overflow-hidden shrink-0 bg-oat">
+                                    <RecipePhoto
+                                      title={rec.title}
+                                      category={rec.category}
+                                      photoKey={rec.photoKey}
+                                      photoUrl={rec.photoUrl}
+                                      cardTone={rec.cardTone}
+                                      aspectClassName="aspect-square"
+                                    />
+                                  </span>
+                                  <span className="font-medium truncate max-w-[160px]">
+                                    {rec.title}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </section>
+                    )}
 
                     {/* Everyday Dishes to Start With (8 curated everyday staples, zero duplicates below) */}
                     {showEverydaySection && (

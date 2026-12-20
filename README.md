@@ -46,13 +46,13 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
 - **User Profile Modal** displaying saved recipes, favourites, total times cooked, shared link count, verification status, editable kitchen display name, preferred measurement units (`US` / `Metric`), and secure sign-out
 
 ### Recipe Management & Home Collection
-- **Warm Editorial Homepage** featuring the cream, beige, roasted coffee brown, caramel, and sage palette with **17 homemade starter recipes** (*Aloo ki Sabzi, Aloo Curry, Mix Vegetable Curry, Chicken Chowmein, Vegetable Chowmein, Vegetable Pasta, Palak Paneer, Masala Khichdi, Chicken Karahi, Vegetable Fried Rice, Aloo Keema, Chicken Sandwich, Vegetable Sandwiches, Daal Chawal, Homemade Biryani, Shahi Tukray,* and *Chocolate Cake*)
+- **Warm Editorial Homepage & Kitchen Overview** featuring the cream, beige, roasted coffee brown, caramel, and sage palette, a compact overview strip (total recipes, favourites, planned meals with next dish preview, market list count, and recently added recipes), and **18 homemade starter recipes** (*Aloo ki Sabzi, Aloo Curry, Mix Vegetable Curry, Chicken Chowmein, Vegetable Chowmein, Vegetable Pasta, Palak Paneer, Masala Khichdi, Vegetable Pulao, Chicken Karahi, Vegetable Fried Rice, Aloo Keema, Chicken Sandwich, Vegetable Sandwiches, Daal Chawal, Homemade Biryani, Shahi Tukray,* and *Chocolate Cake*)
 - **Everyday Dishes to Start With** — curated 8-dish starter showcase with equal-height cards showing photography, cooking time, difficulty (`Easy`, `Medium`, `Hard`), ingredient count, Favourite toggle, and **View Recipe** button without duplicate cards
 - **Complete CRUD Operations** — create, view, edit, and delete recipes with inline confirmation (also cleans up linked shared copies and uploaded browser images)
 - **Rich Photo Support** — drag-and-drop or browse image uploads (compressed via HTML5 Canvas and stored in IndexedDB), curated dish photography presets with priority/async loading optimization, `https://` image URLs, and warm typographic fallback cards
 - **Quick-Paste Ingredient Parser**, reorderable cooking instructions, and accessible inline validation
 - **Kitchen Shelves (Notebooks)** to group dishes into color-coded collections with inline creation, keyboard support (`Escape`), and error feedback
-- **Weekly Meal Planner** (`Monday`–`Sunday` across `Breakfast`, `Lunch`, and `Dinner`) with searchable recipe picking (`Escape` to close) and one-click sending of the entire week's ingredients to the Market List (stored locally per account/browser)
+- **Weekly Meal Planner** (`Monday`–`Sunday` across `Breakfast`, `Lunch`, and `Dinner`) with searchable recipe picking (`Escape` to close), one-click swapping/updating or removing of planned meals, and sending the entire week's ingredients to the Market List (stored locally per account/browser)
 - **Smart Market List** with quantity + unit controls, inline editing, duplicate ingredient merging (including fraction, Unicode fraction, and metric `g`/`kg` & `ml`/`l` combining), checkboxes, quick-add everyday staples, and one-click import from missing recipe ingredients or the weekly meal plan
 
 ### Smart Search, Cooking Experience & Discovery
@@ -103,7 +103,7 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
 | :---: | :---: | :---: |
 | <img src="src/assets/images/recipe_aloo_sabzi_1797695923462.jpg" alt="Aloo ki Sabzi" width="260" /> | <img src="src/assets/images/recipe_vegetable_chowmein_1797765114565.jpg" alt="Vegetable Chowmein" width="260" /> | <img src="src/assets/images/recipe_palak_paneer_1797765116710.jpg" alt="Palak Paneer" width="260" /> |
 | <img src="src/assets/images/recipe_aloo_curry_1797766177878.jpg" alt="Aloo Curry" width="260" /> | <img src="src/assets/images/recipe_masala_khichdi_1797765117675.jpg" alt="Masala Khichdi" width="260" /> | <img src="src/assets/images/recipe_vegetable_sandwiches_1797766176990.jpg" alt="Vegetable Sandwiches" width="260" /> |
-| <img src="src/assets/images/recipe_chicken_karahi_1797695925980.jpg" alt="Chicken Karahi" width="260" /> | <img src="src/assets/images/recipe_homemade_biryani_1797695926435.jpg" alt="Homemade Biryani" width="260" /> | <img src="src/assets/images/recipe_shahi_tukray_1797695923933.jpg" alt="Shahi Tukray" width="260" /> |
+| <img src="src/assets/images/recipe_chicken_karahi_1797695925980.jpg" alt="Chicken Karahi" width="260" /> | <img src="src/assets/images/vegetable_pulao_1797770240722.jpg" alt="Vegetable Pulao" width="260" /> | <img src="src/assets/images/recipe_shahi_tukray_1797695923933.jpg" alt="Shahi Tukray" width="260" /> |
 
 > **Portfolio Note:** The gallery above displays the application's built-in hero and dish photography assets. To include full browser captures of the Home Collection, Recipe Detail Page, Cooking Mode, Meal Planner, and Market List in your GitHub repository, save PNG captures under `docs/screenshots/` and embed them in this section.
 
@@ -122,7 +122,7 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
 │   │                         # RecipeEditorModal, RecipePhoto, AuthModal,
 │   │                         # ProfileModal, ShareRecipeModal, SharedRecipeView,
 │   │                         # NotebooksView, GroceriesView, ErrorBoundary)
-│   ├── data/starterRecipes.ts # 17 homemade starter recipes with curated imagery
+│   ├── data/starterRecipes.ts # 18 homemade starter recipes with curated imagery
 │   ├── lib/
 │   │   ├── firebase.ts       # Firebase app, Auth persistence, Firestore helpers
 │   │   ├── grocery.ts        # Smart Market List merging & pantry search matching
