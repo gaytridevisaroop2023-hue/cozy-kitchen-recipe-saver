@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, Plus, Search, ShoppingBasket, Trash2, X } from 'lucide-react';
 import {
   MEAL_SLOTS,
@@ -35,6 +35,15 @@ export function MealPlannerView({
   const [confirmClear, setConfirmClear] = useState(false);
   const [sendingGroceries, setSendingGroceries] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!pickingSlot) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPickingSlot(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pickingSlot]);
 
   const recipeById = useMemo(() => {
     const map: Record<string, Recipe> = {};
@@ -271,7 +280,7 @@ export function MealPlannerView({
           onClick={() => setPickingSlot(null)}
         >
           <div
-            className="w-full max-w-lg bg-milk rounded-t-3xl sm:rounded-3xl border border-walnut-line shadow-2xl overflow-hidden max-h-[85vh] flex flex-col animate-sheet-up"
+            className="w-full max-w-lg bg-milk rounded-t-3xl sm:rounded-3xl border border-walnut-line shadow-[0_24px_60px_-24px_rgba(42,30,22,0.34)] overflow-hidden max-h-[85vh] flex flex-col animate-sheet-up"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="shrink-0 px-6 py-4 flex items-center justify-between gap-4 border-b border-walnut-line bg-cream/60">

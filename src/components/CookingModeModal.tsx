@@ -130,12 +130,16 @@ export function CookingModeModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-espresso/45 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+      className="fixed inset-0 z-50 bg-espresso/45 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 animate-soft-fade"
       role="dialog"
       aria-modal="true"
       aria-labelledby="cooking-mode-title"
+      onClick={onClose}
     >
-      <div className="w-full max-w-4xl max-h-[92vh] bg-cream border border-walnut-line rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+      <div
+        className="w-full max-w-4xl max-h-[92vh] bg-cream border border-walnut-line rounded-3xl shadow-[0_24px_60px_-24px_rgba(42,30,22,0.34)] flex flex-col overflow-hidden animate-sheet-up"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Top Bar */}
         <header className="px-4 sm:px-7 py-4 bg-milk border-b border-walnut-line flex items-center justify-between gap-3">
           <div className="min-w-0">

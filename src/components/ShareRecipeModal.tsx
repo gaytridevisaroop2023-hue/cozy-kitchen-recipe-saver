@@ -122,7 +122,7 @@ export function ShareRecipeModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-milk rounded-t-3xl sm:rounded-3xl border border-walnut-line shadow-2xl overflow-hidden animate-sheet-up"
+        className="w-full max-w-md bg-milk rounded-t-3xl sm:rounded-3xl border border-walnut-line shadow-[0_24px_60px_-24px_rgba(42,30,22,0.34)] overflow-hidden animate-sheet-up"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

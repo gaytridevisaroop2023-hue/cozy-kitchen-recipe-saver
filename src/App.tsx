@@ -2466,7 +2466,7 @@ function RecipeBoxApp() {
                             return (
                               <article
                                 key={recipe.id}
-                                className="group flex flex-col h-full bg-milk border border-walnut-line/90 rounded-[22px] p-2.5 pb-4 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-1 hover:border-caramel/45 hover:shadow-[0_16px_32px_-18px_rgba(42,30,22,0.22)] min-w-0"
+                                className="group flex flex-col h-full bg-milk border border-walnut-line/90 rounded-[22px] p-2.5 pb-4 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-caramel/45 hover:shadow-[0_12px_26px_-18px_rgba(42,30,22,0.2)] min-w-0"
                               >
                                 <div className="relative rounded-[14px] overflow-hidden bg-oat">
                                   <button

@@ -60,7 +60,7 @@ export function RecipeCard({
   };
 
   return (
-    <article className="group flex flex-col h-full bg-milk border border-walnut-line/90 rounded-[22px] p-2.5 pb-4 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-1 hover:border-caramel/45 hover:shadow-[0_16px_34px_-18px_rgba(42,30,22,0.24)] animate-fade-up">
+    <article className="group flex flex-col h-full bg-milk border border-walnut-line/90 rounded-[22px] p-2.5 pb-4 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-caramel/45 hover:shadow-[0_12px_26px_-18px_rgba(42,30,22,0.2)] animate-fade-up">
       {/* Printed Cookbook Photo Frame */}
       <div className="relative rounded-[14px] overflow-hidden">
         <button
@@ -145,7 +145,11 @@ export function RecipeCard({
             <span className="font-semibold text-sage tabular-nums">
               {matchedLabel || `Have ${matchSummary.haveCount} of ${matchSummary.totalCount}`}
             </span>
-            <span className="text-muted tabular-nums shrink-0">
+            <span
+              className={`tabular-nums shrink-0 ${
+                matchSummary.missingCount === 0 ? 'font-medium text-sage' : 'text-muted'
+              }`}
+            >
               {matchSummary.missingCount === 0
                 ? 'Ready to cook'
                 : `${matchSummary.missingCount} missing`}
