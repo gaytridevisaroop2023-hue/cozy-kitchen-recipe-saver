@@ -14,6 +14,7 @@ import { RecipePhoto } from './RecipePhoto';
 interface MealPlannerViewProps {
   recipes: Recipe[];
   mealPlan: MealPlan;
+  isCloudSynced?: boolean;
   onAssignSlot: (day: WeekDay, slot: MealSlot, recipeId: string) => void;
   onRemoveSlot: (day: WeekDay, slot: MealSlot) => void;
   onClearWeek: () => void;
@@ -24,6 +25,7 @@ interface MealPlannerViewProps {
 export function MealPlannerView({
   recipes,
   mealPlan,
+  isCloudSynced = false,
   onAssignSlot,
   onRemoveSlot,
   onClearWeek,
@@ -108,6 +110,9 @@ export function MealPlannerView({
             {plannedEntries.length === 0
               ? 'Sketch out your breakfasts, lunches, and dinners for the week.'
               : `${plannedEntries.length} ${plannedEntries.length === 1 ? 'meal' : 'meals'} planned across the week`}
+          </p>
+          <p className="text-[11.5px] text-muted mt-1">
+            {isCloudSynced ? 'Synced across your signed-in devices' : 'Saved in this browser — sign in to sync across devices'}
           </p>
         </div>
 

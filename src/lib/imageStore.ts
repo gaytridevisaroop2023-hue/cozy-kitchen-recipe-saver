@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { storage } from './firebase';
 
 const DB_NAME = 'cupboard_crumb_media_v1';
 const STORE_NAME = 'photos';
@@ -204,4 +206,52 @@ export function useUploadedPhoto(photoKey: string): string | null {
   }, [photoKey, isUpload]);
 
   return src;
+}
+
+export function isFirebaseStorageUrl(url: string): boolean {
+  return Boolean(
+    url &&
+      /^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/[^/]+\/o\//.test(url)
+  );
+}
+
+function dataUrlToBlob(dataUrl: string): Blob {
+  const [header, base64] = dataUrl.split(',');
+  const mimeMatch = header?.match(/data:([^;]+);base64/);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+  const binary = atob(base64 || '');
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+export async function uploadRecipeImageToCloud(
+  uid: string,
+  dataUrl: string
+): Promise<string> {
+  const rand = Math.random().toString(36).slice(2, 9);
+  const fileName = `recipe_${Date.now().toString(36)}_${rand}.jpg`;
+  const storageRef = ref(storage, `users/${uid}/recipes/${fileName}`);
+  const blob = dataUrlToBlob(dataUrl);
+  await uploadBytes(storageRef, blob, {
+    contentType: 'image/jpeg',
+    cacheControl: 'public, max-age=31536000',
+  });
+  return getDownloadURL(storageRef);
+}
+
+export async function deleteCloudRecipeImage(photoUrl: string, uid?: string): Promise<void> {
+  if (!isFirebaseStorageUrl(photoUrl)) return;
+  try {
+    const parsed = new URL(photoUrl);
+    const match = parsed.pathname.match(/\/o\/(.+)$/);
+    if (!match) return;
+    const objectPath = decodeURIComponent(match[1]);
+    if (uid && !objectPath.startsWith(`users/${uid}/recipes/`)) return;
+    await deleteObject(ref(storage, objectPath));
+  } catch {
+    // Non-blocking cleanup (object may already be deleted or Storage rules unavailable)
+  }
 }

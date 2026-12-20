@@ -8,7 +8,9 @@
 [![React](https://img.shields.io/badge/React-19-2A1E16?style=for-the-badge&logo=react&logoColor=FBF7F1)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-v4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
-[![Firebase](https://img.shields.io/badge/Firebase-Auth%20%26%20Firestore-FFCA28?style=for-the-badge&logo=firebase&logoColor=2A1E16)](https://firebase.google.com/)
+[![Firebase](https://img.shields.io/badge/Firebase-Auth%2C%20Firestore%20%26%20Storage-FFCA28?style=for-the-badge&logo=firebase&logoColor=2A1E16)](https://firebase.google.com/)
+[![PWA](https://img.shields.io/badge/PWA-Installable-4A5D4E?style=for-the-badge)](https://web.dev/progressive-web-apps/)
+[![Vitest](https://img.shields.io/badge/Tested%20with-Vitest-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)](https://vitest.dev/)
 [![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
 
 <br />
@@ -49,32 +51,39 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
 - **Warm Editorial Homepage & Kitchen Overview** featuring the cream, beige, roasted coffee brown, caramel, and sage palette, a compact overview strip (total recipes, favourites, planned meals with next dish preview, market list count, and recently added recipes), and **18 homemade starter recipes** (*Aloo ki Sabzi, Aloo Curry, Mix Vegetable Curry, Chicken Chowmein, Vegetable Chowmein, Vegetable Pasta, Palak Paneer, Masala Khichdi, Vegetable Pulao, Chicken Karahi, Vegetable Fried Rice, Aloo Keema, Chicken Sandwich, Vegetable Sandwiches, Daal Chawal, Homemade Biryani, Shahi Tukray,* and *Chocolate Cake*)
 - **Everyday Dishes to Start With** — curated 8-dish starter showcase with equal-height cards showing photography, cooking time, difficulty (`Easy`, `Medium`, `Hard`), ingredient count, Favourite toggle, and **View Recipe** button without duplicate cards
 - **Complete CRUD Operations** — create, view, edit, and delete recipes with inline confirmation (also cleans up linked shared copies and uploaded browser images)
-- **Rich Photo Support** — drag-and-drop or browse image uploads (compressed via HTML5 Canvas and stored in IndexedDB), curated dish photography presets with priority/async loading optimization, `https://` image URLs, and warm typographic fallback cards
+- **Rich Photo Support & Cloud Storage Sync** — drag-and-drop or browse image uploads (compressed via HTML5 Canvas) upload to **Firebase Cloud Storage** for verified signed-in users so custom dish photos sync across devices, with automatic IndexedDB fallback for guests or unconfigured Storage buckets; plus curated dish photography presets, `https://` image URLs, and warm typographic fallback cards
 - **Quick-Paste Ingredient Parser**, reorderable cooking instructions, and accessible inline validation
 - **Kitchen Shelves (Notebooks)** to group dishes into color-coded collections with inline creation, keyboard support (`Escape`), and error feedback
-- **Weekly Meal Planner** (`Monday`–`Sunday` across `Breakfast`, `Lunch`, and `Dinner`) with searchable recipe picking (`Escape` to close), one-click swapping/updating or removing of planned meals, and sending the entire week's ingredients to the Market List (stored locally per account/browser)
+- **Cloud-Synced Weekly Meal Planner** (`Monday`–`Sunday` across `Breakfast`, `Lunch`, and `Dinner`) with real-time Firestore synchronization under `/users/{uid}/meta/workspace` for verified signed-in accounts (plus local cache for guests/offline), searchable recipe picking (`Escape` to close), one-click swapping/updating or removing of planned meals, and sending the entire week's ingredients to the Market List
 - **Smart Market List** with quantity + unit controls, inline editing, duplicate ingredient merging (including fraction, Unicode fraction, and metric `g`/`kg` & `ml`/`l` combining), checkboxes, quick-add everyday staples, and one-click import from missing recipe ingredients or the weekly meal plan
 
-### Smart Search, Cooking Experience & Discovery
-- **Smart Ingredient-Based Search** — enter comma- or space-separated ingredients (with everyday synonyms such as `aloo`/`potato`, `palakh`/`spinach`, `chowein`/`chowmein`, `khidchdi`/`khichdi`, `coriander`/`cilantro`, and `capsicum`/`bell pepper`) to rank matching dishes
+### Smart Search, Dietary Filters, Cooking Experience & Discovery
+- **Dietary Filters** — combine **Vegetarian**, **Dairy-Free**, and **Quick Meals** (≤ 30 min) toggles with category tabs, sorting, and ingredient search; Dairy-Free checks handle plant-based exceptions (e.g., coconut milk, almond milk, peanut butter)
+- **Smart Ingredient-Based Search** — enter comma-separated ingredients (with everyday synonyms such as `aloo`/`potato`, `palakh`/`spinach`, `chowein`/`chowmein`, `pulao`/`pulav`/`pilaf`, `khidchdi`/`khichdi`, `coriander`/`cilantro`, and `capsicum`/`bell pepper`) to rank matching dishes
 - **Missing Ingredient Gap Analysis** — recipe cards and detail pages highlight matched (`Have`) vs. `Missing` ingredients and include one-click **Add missing to list** actions that merge cleanly into the Market List
 - **Full-Page Recipe View** with deep-linked URL hashes (`#recipe=<id>`) that survive page refreshes
 - **Live Serving Scaler** (`−` / `+` and `½×`, `1×`, `2×`) supporting Unicode fractions (`¼`, `½`, `¾`, `⅓`, `⅔`, `⅛`), mixed numbers, and decimals
 - **Guided Cooking Mode** — focused step-by-step overlay with progress bar, keyboard navigation (`←` / `→` / `Esc`), auto-detected step timer, collapsible scaled Ingredients checklist, step jump bar, and completion tracking
 - **Inline Editable Kitchen Notes** saved persistently inside every recipe page without resetting your current serving size or checked-off steps
 - **Interactive Checklists & Built-in Kitchen Timer** with presets, custom minutes, pause/resume/reset, and a subtle Web Audio chime
-- **Recently Viewed Recipes** section showing cards with photos, cooking times, difficulty levels, and clear-history controls (stored locally per account/browser)
+- **Cloud-Synced Recently Viewed Recipes** section showing cards with photos, cooking times, difficulty levels, and clear-history controls — synchronized across signed-in devices via `/users/{uid}/meta/workspace` (debounced to minimize Firestore writes)
 - **Print-Friendly Stylesheet** for clean printed recipe cards
-- **Search, Filter & Sort** across recipe titles, descriptions, sources, and ingredients; category tabs (`All`, `Breakfast`, `Lunch`, `Dinner`, `Snacks`, `Desserts`); and sorting (`Newest`, `Oldest first`, `Quickest`, `Most cooked`, `A to Z`)
+- **Search, Filter & Sort** across recipe titles, descriptions, sources, and ingredients; category tabs (`All`, `Breakfast`, `Lunch`, `Dinner`, `Snacks`, `Desserts`); dietary toggles; and sorting (`Newest`, `Oldest first`, `Quickest`, `Most cooked`, `A to Z`)
+
+### Progressive Web App (PWA) & Offline Support
+- **Installable App** with Web App Manifest, custom warm espresso & ceramic bowl icons (`any`, `maskable`, and Apple touch icon), and an in-app **Install app** button (including Safari iOS **Add to Home Screen** guide)
+- **Offline Caching** via Workbox service worker caching app assets, Google Fonts, and dish photography, paired with a subtle non-intrusive offline indicator banner
 
 ### Favourites & Recipe Sharing
 - **Dedicated Favourites Section** synchronized with heart toggles on both recipe cards and detail pages
 - **Shareable Recipe Links** — verified cloud users generate short, unguessable read-only `/sharedRecipes/{shareId}` links with update and revoke controls; guests get self-contained URL-encoded links
 - **Read-Only Shared Recipe View** accessible without signing in, complete with serving scaling, checklists, copy link, print, and a **Save copy** action
 
-### Database Security & Reliability
-- **Private-by-Default Firestore Rules** enforcing strict schema validation, owner-only reads/lists/writes under `/users/{userId}/...`, zero PII in database documents, and server-verified timestamps
+### Database Security, Testing & Reliability
+- **Private-by-Default Firestore Rules** enforcing strict schema validation, owner-only reads/lists/writes under `/users/{userId}/...` (including `/meta/workspace`), zero PII in database documents, and server-verified timestamps
+- **Hardened Storage Rules (`storage.rules`)** restricting uploads to verified owners under `/users/{userId}/recipes/{imageFile}` (JPEG/PNG/WebP, max 5 MB) while allowing exact-URL reads for shared recipe cards
 - **Safe Public-by-Link Sharing** where `/sharedRecipes/{shareId}` allows single-document `get` by exact ID while blocking collection listing/scraping by non-owners
+- **Automated Test Suite** powered by **Vitest** and **React Testing Library** covering dietary filtering, grocery merging, serving scaling, share links, Header, RecipeCard, MealPlannerView, and PWA install prompt handling
 - **Unified Responsive Design** preserving the exact cafe-inspired navigation and layout across mobile, tablet, and desktop viewports
 
 ---
@@ -88,7 +97,9 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
 | **Styling & Design System** | Tailwind CSS v4, custom warm cafe palette, `Fraunces` & `Plus Jakarta Sans` |
 | **Icons** | Lucide React |
 | **Authentication** | Firebase Authentication (Email/Password & Google Sign-In) |
-| **Database & Persistence** | Cloud Firestore (real-time listeners + hardened security rules), IndexedDB (compressed photo uploads), `localStorage` (guest mode) |
+| **Database & Storage** | Cloud Firestore (real-time listeners + hardened rules), Firebase Cloud Storage (cross-device recipe photos), IndexedDB (offline/local fallback), `localStorage` (guest mode & cache) |
+| **PWA & Offline** | `vite-plugin-pwa`, Workbox runtime caching, Web App Manifest |
+| **Automated Testing** | Vitest, React Testing Library, `@testing-library/jest-dom`, `user-event`, `jsdom` |
 | **Media & Browser APIs** | HTML5 Canvas API (image compression), Web Audio API (timer chime), Clipboard API, CSS `@media print` |
 
 ---
@@ -114,28 +125,37 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
 ```text
 ├── firebase-blueprint.json   # Data schema blueprint for Firestore collections
 ├── firestore.rules           # Hardened role-free owner & link-sharing security rules
-├── index.html                # HTML entry point & Google Fonts
+├── storage.rules             # Owner-scoped Firebase Cloud Storage image rules
+├── index.html                # HTML entry point, Google Fonts & PWA meta tags
+├── public/                   # PWA icons (SVG, 192px, 512px, maskable, Apple touch)
 ├── src/
 │   ├── assets/images/        # Curated cafe hero and recipe photography
 │   ├── components/           # Modular UI components (Header, MealPlannerView,
 │   │                         # RecipeCard, RecipeDetailView, CookingModeModal,
 │   │                         # RecipeEditorModal, RecipePhoto, AuthModal,
 │   │                         # ProfileModal, ShareRecipeModal, SharedRecipeView,
-│   │                         # NotebooksView, GroceriesView, ErrorBoundary)
+│   │                         # NotebooksView, GroceriesView, PWAInstallButton,
+│   │                         # OfflineIndicator, ErrorBoundary) + __tests__/
 │   ├── data/starterRecipes.ts # 18 homemade starter recipes with curated imagery
+│   ├── hooks/
+│   │   └── usePWAInstall.ts  # Install prompt & standalone/iOS detection hook
 │   ├── lib/
-│   │   ├── firebase.ts       # Firebase app, Auth persistence, Firestore helpers
+│   │   ├── dietary.ts        # Vegetarian, Dairy-Free & Quick Meals filter logic
+│   │   ├── firebase.ts       # Firebase app, Auth, Firestore & Storage exports
 │   │   ├── grocery.ts        # Smart Market List merging & pantry search matching
-│   │   ├── imageStore.ts     # Canvas compression + IndexedDB image persistence
+│   │   ├── imageStore.ts     # Canvas compression, Cloud Storage & IndexedDB fallback
 │   │   ├── scaling.ts        # Validation limits & fraction-aware ingredient scaling
-│   │   └── share.ts          # Cloud share IDs, encoded local share links, clipboard
+│   │   ├── share.ts          # Cloud share IDs, encoded local share links, clipboard
+│   │   └── __tests__/        # Unit tests for dietary, grocery, scaling & share helpers
+│   ├── test/setup.ts         # Vitest + React Testing Library setup & mocks
 │   ├── types/recipe.ts       # Shared TypeScript interfaces & difficulty labels
-│   ├── App.tsx               # App state, routing, auth/sync orchestration
+│   ├── App.tsx               # App state, routing, auth/workspace sync orchestration
 │   ├── index.css             # Tailwind v4 theme tokens & print styles
-│   └── main.tsx              # React entry point
+│   └── main.tsx              # React entry point & service worker registration
 ├── package.json
 ├── tsconfig.json
-└── vite.config.ts
+├── vite.config.ts            # Vite + Tailwind + VitePWA configuration
+└── vitest.config.ts          # Vitest jsdom test runner configuration
 ```
 
 ---
@@ -167,6 +187,7 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
      - Enable **Google** and **Email/Password** under **Authentication → Sign-in method**
      - Add your local/production hostname under **Authentication → Settings → Authorized domains**
      - Deploy `firestore.rules` to your Firestore database
+     - Enable **Firebase Storage** and paste/publish `storage.rules` under **Storage → Rules** so uploaded recipe photos sync across signed-in devices (if omitted, uploads automatically fall back to local browser storage)
 
 ---
 
@@ -188,19 +209,18 @@ Then open [http://localhost:3000](http://localhost:3000) in your browser.
 | `npm run build` | Builds the production bundle into `dist/` |
 | `npm run preview` | Previews the production build locally |
 | `npm run lint` | Runs TypeScript type checking (`tsc --noEmit`) |
+| `npm test` | Runs the Vitest + React Testing Library test suite once |
+| `npm run test:watch` | Runs tests in interactive watch mode |
 | `npm run clean` | Removes build output artifacts |
 
 ---
 
 ## Future Improvements
 
-- **Cross-Device Image Sync** via Firebase Cloud Storage so uploaded dish photos follow users across phones and laptops
-- **Cloud-Synced Meal Plan & Recently Opened History** so weekly schedules and viewed dishes follow users across devices
 - **Automatic Unit Conversion** between US (cups/oz/tbsp) and Metric (g/ml/kg) using the saved profile preference
-- **Tagging & Dietary Filters** (e.g., Vegetarian, Gluten-Free, Dairy-Free, Quick Weeknight)
+- **Additional Dietary Tags** (e.g., Gluten-Free, Nut-Free, Custom User Tags)
 - **Recipe Import** from structured JSON-LD recipe URLs
-- **Offline PWA Support** with a service worker and installable home-screen manifest
-- **Automated Testing Suite** with Vitest, React Testing Library, and Firebase Rules unit tests
+- **End-to-End Browser Tests** with Playwright and Firebase Rules Emulator unit tests
 
 ---
 

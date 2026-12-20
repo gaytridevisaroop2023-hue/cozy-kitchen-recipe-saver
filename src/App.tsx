@@ -70,7 +70,12 @@ import {
   isQuotaError,
   testConnection,
 } from './lib/firebase';
-import { deleteUploadedPhoto } from './lib/imageStore';
+import { deleteCloudRecipeImage, deleteUploadedPhoto } from './lib/imageStore';
+import {
+  DIETARY_FILTERS,
+  matchesAllDietaryFilters,
+  type DietaryFilter,
+} from './lib/dietary';
 import {
   BLUEPRINT_LIMITS,
   formatIngredientLine,
@@ -106,6 +111,8 @@ import { AuthModal, type AuthMode } from './components/AuthModal';
 import { ProfileModal } from './components/ProfileModal';
 import { ShareRecipeModal } from './components/ShareRecipeModal';
 import { SharedRecipeView } from './components/SharedRecipeView';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 type SortOption = 'newest' | 'oldest' | 'quickest' | 'title' | 'most-cooked';
 
@@ -277,6 +284,7 @@ function RecipeBoxApp() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('recipes');
   const [selectedCategory, setSelectedCategory] = useState<RecipeCategory | 'All'>('All');
+  const [selectedDietaryFilters, setSelectedDietaryFilters] = useState<DietaryFilter[]>([]);
   const [selectedNotebookId, setSelectedNotebookId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [ingredientInput, setIngredientInput] = useState('');
@@ -284,6 +292,12 @@ function RecipeBoxApp() {
 
   const [recentRecipeIds, setRecentRecipeIds] = useState<string[]>([]);
   const [mealPlan, setMealPlan] = useState<MealPlan>({});
+  const workspaceDocExistsRef = useRef(false);
+  const applyingRemoteWorkspaceRef = useRef(false);
+  const recentSyncTimerRef = useRef<number | null>(null);
+  const lastSyncedRecentJsonRef = useRef<string>('');
+  const latestMealPlanRef = useRef<MealPlan>({});
+  const latestRecentIdsRef = useRef<string[]>([]);
 
   const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(() => getHashRoute().recipeId);
   const [incomingShareId, setIncomingShareId] = useState<string | null>(() => getHashRoute().shareId);
@@ -327,6 +341,9 @@ function RecipeBoxApp() {
     return () => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
+      }
+      if (recentSyncTimerRef.current !== null) {
+        window.clearTimeout(recentSyncTimerRef.current);
       }
     };
   }, []);
@@ -460,6 +477,8 @@ function RecipeBoxApp() {
         setCloudShares([]);
         setDataLoading(false);
         setCloudRecipesLoaded(false);
+        workspaceDocExistsRef.current = false;
+        lastSyncedRecentJsonRef.current = '';
       }
     });
     return unsubscribe;
@@ -761,11 +780,61 @@ function RecipeBoxApp() {
       }
     );
 
+    const workspacePath = `users/${uid}/meta/workspace`;
+    const workspaceRef = doc(db, 'users', uid, 'meta', 'workspace');
+    const unsubWorkspace = onSnapshot(
+      workspaceRef,
+      (snap) => {
+        workspaceDocExistsRef.current = snap.exists();
+        if (!snap.exists()) return;
+        const d = snap.data();
+        const rawPlan = d.mealPlan;
+        const remotePlan: MealPlan = {};
+        if (rawPlan && typeof rawPlan === 'object' && !Array.isArray(rawPlan)) {
+          Object.entries(rawPlan).slice(0, 21).forEach(([k, v]) => {
+            if (typeof k === 'string' && typeof v === 'string' && v.length > 0) {
+              remotePlan[k] = v;
+            }
+          });
+        }
+        const remoteRecent: string[] = Array.isArray(d.recentRecipeIds)
+          ? d.recentRecipeIds
+              .filter((id): id is string => typeof id === 'string' && isValidIdString(id))
+              .slice(0, 6)
+          : [];
+
+        applyingRemoteWorkspaceRef.current = true;
+        lastSyncedRecentJsonRef.current = JSON.stringify(remoteRecent);
+        latestMealPlanRef.current = remotePlan;
+        latestRecentIdsRef.current = remoteRecent;
+        setMealPlan(remotePlan);
+        setRecentRecipeIds(remoteRecent);
+        try {
+          localStorage.setItem(`cupboard_meal_plan_v1_${uid}`, JSON.stringify(remotePlan));
+          localStorage.setItem(`cupboard_recent_recipes_v1_${uid}`, JSON.stringify(remoteRecent));
+        } catch {
+          // Ignore storage quota errors
+        }
+        Promise.resolve().then(() => {
+          applyingRemoteWorkspaceRef.current = false;
+        });
+      },
+      (error) => {
+        if (isQuotaError(error)) return;
+        try {
+          handleFirestoreError(error, OperationType.GET, workspacePath);
+        } catch {
+          // Non-blocking: local cache remains available
+        }
+      }
+    );
+
     return () => {
       unsubRecipes();
       unsubNotebooks();
       unsubGroceries();
       unsubShares();
+      unsubWorkspace();
     };
   }, [authReady, uid, userEmailVerified]);
 
@@ -806,6 +875,12 @@ function RecipeBoxApp() {
       if (activeTab === 'favorites' && !r.isFavorite) return false;
       if (selectedNotebookId && r.collectionId !== selectedNotebookId) return false;
       if (selectedCategory !== 'All' && r.category !== selectedCategory) return false;
+      if (
+        selectedDietaryFilters.length > 0 &&
+        !matchesAllDietaryFilters(r, selectedDietaryFilters)
+      ) {
+        return false;
+      }
       if (activeSearchTerms.length === 0) return true;
       const analysis = analyzeRecipeIngredients(r, activeSearchTerms);
       if (analysis.score > 0) {
@@ -848,7 +923,15 @@ function RecipeBoxApp() {
       ingredientMatchMap: matchMap,
       ingredientAnalysisMap: analysisMap,
     };
-  }, [activeRecipes, activeTab, selectedNotebookId, selectedCategory, activeSearchTerms, sortBy]);
+  }, [
+    activeRecipes,
+    activeTab,
+    selectedNotebookId,
+    selectedCategory,
+    selectedDietaryFilters,
+    activeSearchTerms,
+    sortBy,
+  ]);
 
   const everydaySuggestions = useMemo(() => {
     const desired: { id: string; label: string; titleHint: string }[] = [
@@ -882,6 +965,7 @@ function RecipeBoxApp() {
     !selectedNotebookId &&
     !searchQuery &&
     selectedCategory === 'All' &&
+    selectedDietaryFilters.length === 0 &&
     everydaySuggestions.length > 0;
 
   const shelfRecipes = useMemo(() => {
@@ -920,39 +1004,107 @@ function RecipeBoxApp() {
   const mealPlanStorageKey = `cupboard_meal_plan_v1_${storageScope}`;
 
   useEffect(() => {
+    latestMealPlanRef.current = mealPlan;
+  }, [mealPlan]);
+
+  useEffect(() => {
+    latestRecentIdsRef.current = recentRecipeIds;
+  }, [recentRecipeIds]);
+
+  const writeWorkspaceCloud = async (nextMealPlan: MealPlan, nextRecentIds: string[]) => {
+    if (!cloudEnabled || !uid) return;
+    const cleanPlan: MealPlan = {};
+    Object.entries(nextMealPlan).slice(0, 21).forEach(([k, v]) => {
+      if (typeof k === 'string' && typeof v === 'string' && v.length > 0) {
+        cleanPlan[k] = v;
+      }
+    });
+    const cleanRecent = nextRecentIds.filter((id) => isValidIdString(id)).slice(0, 6);
+    const workspaceRef = doc(db, 'users', uid, 'meta', 'workspace');
+    const path = `users/${uid}/meta/workspace`;
+    try {
+      if (workspaceDocExistsRef.current) {
+        await updateDoc(workspaceRef, {
+          mealPlan: cleanPlan,
+          recentRecipeIds: cleanRecent,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(workspaceRef, {
+          ownerId: uid,
+          mealPlan: cleanPlan,
+          recentRecipeIds: cleanRecent,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        workspaceDocExistsRef.current = true;
+      }
+      lastSyncedRecentJsonRef.current = JSON.stringify(cleanRecent);
+    } catch (error) {
+      if (isQuotaError(error)) return;
+      try {
+        handleFirestoreError(error, OperationType.WRITE, path);
+      } catch {
+        // Non-blocking: local copy stays intact
+      }
+    }
+  };
+
+  useEffect(() => {
     try {
       const rawRecent = localStorage.getItem(recentStorageKey);
       const parsedRecent = rawRecent ? JSON.parse(rawRecent) : [];
-      setRecentRecipeIds(
-        Array.isArray(parsedRecent)
-          ? parsedRecent.filter((id): id is string => typeof id === 'string').slice(0, 6)
-          : []
-      );
+      const nextRecent = Array.isArray(parsedRecent)
+        ? parsedRecent.filter((id): id is string => typeof id === 'string').slice(0, 6)
+        : [];
+      setRecentRecipeIds(nextRecent);
+      latestRecentIdsRef.current = nextRecent;
     } catch {
       setRecentRecipeIds([]);
+      latestRecentIdsRef.current = [];
     }
 
     try {
       const rawPlan = localStorage.getItem(mealPlanStorageKey);
       const parsedPlan = rawPlan ? JSON.parse(rawPlan) : {};
-      setMealPlan(parsedPlan && typeof parsedPlan === 'object' && !Array.isArray(parsedPlan) ? parsedPlan : {});
+      const nextPlan =
+        parsedPlan && typeof parsedPlan === 'object' && !Array.isArray(parsedPlan)
+          ? parsedPlan
+          : {};
+      setMealPlan(nextPlan);
+      latestMealPlanRef.current = nextPlan;
     } catch {
       setMealPlan({});
+      latestMealPlanRef.current = {};
     }
   }, [recentStorageKey, mealPlanStorageKey]);
 
   useEffect(() => {
     if (!selectedRecipeId) return;
     setRecentRecipeIds((prev) => {
+      if (prev[0] === selectedRecipeId) return prev;
       const next = [selectedRecipeId, ...prev.filter((id) => id !== selectedRecipeId)].slice(0, 6);
+      latestRecentIdsRef.current = next;
       try {
         localStorage.setItem(recentStorageKey, JSON.stringify(next));
       } catch {
         // Ignore storage quota errors
       }
+      if (cloudEnabled && uid && !applyingRemoteWorkspaceRef.current) {
+        const nextJson = JSON.stringify(next);
+        if (nextJson !== lastSyncedRecentJsonRef.current) {
+          if (recentSyncTimerRef.current !== null) {
+            window.clearTimeout(recentSyncTimerRef.current);
+          }
+          recentSyncTimerRef.current = window.setTimeout(() => {
+            recentSyncTimerRef.current = null;
+            void writeWorkspaceCloud(latestMealPlanRef.current, next);
+          }, 1500);
+        }
+      }
       return next;
     });
-  }, [selectedRecipeId, recentStorageKey]);
+  }, [selectedRecipeId, recentStorageKey, cloudEnabled, uid]);
 
   const recentRecipes = useMemo(() => {
     const byId = new Map(activeRecipes.map((r) => [r.id, r]));
@@ -965,10 +1117,14 @@ function RecipeBoxApp() {
   const persistMealPlan = (updater: (prev: MealPlan) => MealPlan) => {
     setMealPlan((prev) => {
       const next = updater(prev);
+      latestMealPlanRef.current = next;
       try {
         localStorage.setItem(mealPlanStorageKey, JSON.stringify(next));
       } catch {
         // Ignore storage quota errors
+      }
+      if (cloudEnabled && uid) {
+        void writeWorkspaceCloud(next, latestRecentIdsRef.current);
       }
       return next;
     });
@@ -993,11 +1149,19 @@ function RecipeBoxApp() {
   };
 
   const handleClearRecent = () => {
+    if (recentSyncTimerRef.current !== null) {
+      window.clearTimeout(recentSyncTimerRef.current);
+      recentSyncTimerRef.current = null;
+    }
     setRecentRecipeIds([]);
+    latestRecentIdsRef.current = [];
     try {
       localStorage.removeItem(recentStorageKey);
     } catch {
       // Ignore
+    }
+    if (cloudEnabled && uid) {
+      void writeWorkspaceCloud(latestMealPlanRef.current, []);
     }
   };
 
@@ -1384,6 +1548,9 @@ function RecipeBoxApp() {
       await batch.commit();
       if (recipe.photoKey.startsWith('upload_')) {
         await deleteUploadedPhoto(recipe.photoKey);
+      }
+      if (recipe.photoUrl) {
+        await deleteCloudRecipeImage(recipe.photoUrl, uid);
       }
       if (selectedRecipeId === recipe.id) setSelectedRecipeId(null);
       showToast('Recipe removed.');
@@ -2084,12 +2251,15 @@ function RecipeBoxApp() {
     setIngredientInput('');
     if (mood === 'quick') {
       setSelectedCategory('All');
+      setSelectedDietaryFilters(['quick']);
       setSortBy('quickest');
     } else if (mood === 'breakfast') {
       setSelectedCategory('Breakfast');
+      setSelectedDietaryFilters([]);
       setSortBy('newest');
     } else {
       setSelectedCategory('Desserts');
+      setSelectedDietaryFilters([]);
       setSortBy('newest');
     }
     document.getElementById('recipe-shelf')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -2106,10 +2276,17 @@ function RecipeBoxApp() {
     document.getElementById('recipe-shelf')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const toggleDietaryFilter = (filter: DietaryFilter) => {
+    setSelectedDietaryFilters((prev) =>
+      prev.includes(filter) ? prev.filter((f) => f !== filter) : [...prev, filter]
+    );
+  };
+
   const handleClearAllFilters = () => {
     setSearchQuery('');
     setIngredientInput('');
     setSelectedCategory('All');
+    setSelectedDietaryFilters([]);
   };
 
   const activeNotebookName = selectedNotebookId ? notebookNameMap[selectedNotebookId] : null;
@@ -2157,6 +2334,8 @@ function RecipeBoxApp() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <PWAInstallButton />
+
             {cloudEnabled && pendingLocalCount > 0 && (
               <button
                 type="button"
@@ -2456,7 +2635,7 @@ function RecipeBoxApp() {
                     </section>
 
                     {/* Quiet Editorial Kitchen Overview Strip */}
-                    {!searchQuery && selectedCategory === 'All' && (
+                    {!searchQuery && selectedCategory === 'All' && selectedDietaryFilters.length === 0 && (
                       <section
                         aria-label="Kitchen overview"
                         className="bg-milk border border-walnut-line rounded-2xl overflow-hidden animate-fade-up"
@@ -2751,7 +2930,7 @@ function RecipeBoxApp() {
 
                     <div className="flex flex-wrap items-center justify-between md:justify-end gap-3 shrink-0">
                       <span className="text-xs text-muted tabular-nums">
-                        {searchQuery || selectedCategory !== 'All'
+                        {searchQuery || selectedCategory !== 'All' || selectedDietaryFilters.length > 0
                           ? `${visibleRecipes.length} ${visibleRecipes.length === 1 ? 'match' : 'matches'}`
                           : `${activeRecipes.length} ${activeRecipes.length === 1 ? 'recipe' : 'recipes'}${
                               totalFavorites > 0 ? ` · ${totalFavorites} saved` : ''
@@ -2803,6 +2982,43 @@ function RecipeBoxApp() {
                       );
                     })}
                   </div>
+
+                  {/* Dietary Filter Controls: Vegetarian, Dairy-Free, Quick Meals */}
+                  <div
+                    className="flex flex-wrap items-center gap-2"
+                    role="group"
+                    aria-label="Filter by dietary preference"
+                  >
+                    <span className="text-xs text-muted mr-0.5">Dietary:</span>
+                    {DIETARY_FILTERS.map((filter) => {
+                      const active = selectedDietaryFilters.includes(filter.id);
+                      return (
+                        <button
+                          key={filter.id}
+                          type="button"
+                          aria-pressed={active}
+                          title={filter.description}
+                          onClick={() => toggleDietaryFilter(filter.id)}
+                          className={`min-h-[34px] px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                            active
+                              ? 'bg-sage-soft border-sage/45 text-sage'
+                              : 'bg-milk border-walnut-line text-umber hover:border-caramel/50 hover:text-espresso'
+                          }`}
+                        >
+                          {filter.label}
+                        </button>
+                      );
+                    })}
+                    {selectedDietaryFilters.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDietaryFilters([])}
+                        className="text-xs font-medium text-roast hover:text-espresso underline underline-offset-4 ml-1 cursor-pointer whitespace-nowrap"
+                      >
+                        Clear dietary
+                      </button>
+                    )}
+                  </div>
                   {/* Active Ingredient Filter Banner */}
                   {activeSearchTerms.length > 0 && (
                     <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-sage-soft/75 border border-sage/20 text-xs sm:text-[13px] text-espresso">
@@ -2828,6 +3044,7 @@ function RecipeBoxApp() {
                     !selectedNotebookId &&
                     !searchQuery &&
                     selectedCategory === 'All' &&
+                    selectedDietaryFilters.length === 0 &&
                     recentRecipes.length > 0 && (
                       <section
                         aria-labelledby="recently-viewed-heading"
@@ -2842,7 +3059,8 @@ function RecipeBoxApp() {
                               Recently viewed recipes
                             </h2>
                             <p className="text-xs text-muted mt-0.5">
-                              Jump back into dishes you opened recently.
+                              Jump back into dishes you opened recently
+                              {cloudEnabled ? ' · Synced across your signed-in devices.' : '.'}
                             </p>
                           </div>
                           <button
@@ -2954,7 +3172,7 @@ function RecipeBoxApp() {
                             {seedingStarters ? 'Adding...' : `Add ${STARTER_RECIPES.length} homemade recipes`}
                           </button>
                         </>
-                      ) : (searchQuery || selectedCategory !== 'All') ? (
+                      ) : (searchQuery || selectedCategory !== 'All' || selectedDietaryFilters.length > 0) ? (
                         <button
                           type="button"
                           onClick={handleClearAllFilters}
@@ -3065,6 +3283,7 @@ function RecipeBoxApp() {
               <MealPlannerView
                 recipes={activeRecipes}
                 mealPlan={mealPlan}
+                isCloudSynced={cloudEnabled}
                 onAssignSlot={handleAssignMealSlot}
                 onRemoveSlot={handleRemoveMealSlot}
                 onClearWeek={handleClearMealWeek}
@@ -3104,6 +3323,7 @@ function RecipeBoxApp() {
         <RecipeEditorModal
           initialRecipe={editingRecipe}
           notebooks={activeNotebooks}
+          cloudUploadUid={cloudEnabled && uid ? uid : null}
           onClose={() => {
             setEditorOpen(false);
             setEditingRecipe(null);
@@ -3150,6 +3370,9 @@ function RecipeBoxApp() {
           onClose={() => setShareModalRecipe(null)}
         />
       )}
+
+      {/* Offline Status Indicator */}
+      <OfflineIndicator />
 
       {/* Confirmation Toast */}
       {toast && (

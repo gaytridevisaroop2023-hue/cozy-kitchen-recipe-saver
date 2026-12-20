@@ -364,6 +364,38 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Synced weekly meal planner slots and recently viewed recipe IDs for a signed-in user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching path userId and request.auth.uid.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mealPlan": {
+          "type": "object",
+          "description": "Bounded map of up to 21 day:slot keys mapped to recipe IDs."
+        },
+        "recentRecipeIds": {
+          "type": "array",
+          "description": "Bounded list of up to 6 recently opened recipe IDs."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on every modification."
+        }
+      },
+      "required": ["ownerId", "mealPlan", "recentRecipeIds", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -382,6 +414,10 @@
     "/users/{userId}/groceries/{itemId}": {
       "schema": { "$ref": "#/entities/GroceryItem" },
       "description": "Synced grocery list items belonging strictly to userId."
+    },
+    "/users/{userId}/meta/{metaId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Owner-only synced weekly meal plan and recently viewed recipe IDs (only metaId 'workspace' is permitted)."
     },
     "/sharedRecipes/{shareId}": {
       "schema": { "$ref": "#/entities/SharedRecipe" },

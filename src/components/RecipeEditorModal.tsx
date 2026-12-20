@@ -17,14 +17,17 @@ import { CAFE_PHOTOS } from '../data/starterRecipes';
 import { BLUEPRINT_LIMITS, sanitizeRecipeDraft } from '../lib/scaling';
 import {
   compressImageFile,
+  isFirebaseStorageUrl,
   isUploadedPhotoKey,
   saveUploadedPhoto,
+  uploadRecipeImageToCloud,
 } from '../lib/imageStore';
 import { RecipePhoto } from './RecipePhoto';
 
 interface RecipeEditorModalProps {
   initialRecipe?: Recipe | null;
   notebooks: RecipeCollection[];
+  cloudUploadUid?: string | null;
   onClose: () => void;
   onSave: (draft: RecipeDraft, existingId?: string) => Promise<void>;
 }
@@ -55,6 +58,7 @@ function parsePastedIngredients(text: string): Ingredient[] {
 export function RecipeEditorModal({
   initialRecipe,
   notebooks,
+  cloudUploadUid = null,
   onClose,
   onSave,
 }: RecipeEditorModalProps) {
@@ -87,6 +91,7 @@ export function RecipeEditorModal({
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -106,9 +111,28 @@ export function RecipeEditorModal({
   const handleImageFile = async (file: File | undefined | null) => {
     if (!file) return;
     setUploadError(null);
+    setUploadNotice(null);
     setUploadingPhoto(true);
     try {
       const compressedDataUrl = await compressImageFile(file);
+      if (cloudUploadUid) {
+        try {
+          const downloadUrl = await uploadRecipeImageToCloud(cloudUploadUid, compressedDataUrl);
+          setPhotoUrl(downloadUrl);
+          setPhotoKey('none');
+          setUploadNotice('Photo uploaded to cloud — syncs across your signed-in devices.');
+          return;
+        } catch {
+          // Fall back cleanly to IndexedDB if Storage isn't enabled or rules aren't deployed yet
+          const uploadedKey = await saveUploadedPhoto(compressedDataUrl);
+          setPhotoKey(uploadedKey);
+          setPhotoUrl('');
+          setUploadNotice(
+            'Saved locally in this browser — enable Firebase Storage rules to sync uploaded photos across devices.'
+          );
+          return;
+        }
+      }
       const uploadedKey = await saveUploadedPhoto(compressedDataUrl);
       setPhotoKey(uploadedKey);
       setPhotoUrl('');
@@ -405,14 +429,17 @@ export function RecipeEditorModal({
                     aspectClassName="aspect-[4/3]"
                   />
                 </div>
-                {isUploadedPhotoKey(photoKey) && (
+                {(isUploadedPhotoKey(photoKey) || isFirebaseStorageUrl(photoUrl)) && (
                   <div className="flex items-center justify-center gap-2 text-[11px]">
-                    <span className="text-sage font-medium">Saved in this browser</span>
+                    <span className="text-sage font-medium">
+                      {isFirebaseStorageUrl(photoUrl) ? 'Synced via cloud storage' : 'Saved in this browser'}
+                    </span>
                     <button
                       type="button"
                       onClick={() => {
                         setPhotoKey('none');
                         setPhotoUrl('');
+                        setUploadNotice(null);
                       }}
                       className="text-muted hover:text-[#8F2D24] underline underline-offset-2 cursor-pointer"
                     >
@@ -465,6 +492,9 @@ export function RecipeEditorModal({
                   >
                     Upload photo
                   </button>
+                  {uploadNotice && (
+                    <p role="status" className="text-xs text-sage mt-2 leading-relaxed">{uploadNotice}</p>
+                  )}
                   {uploadError && (
                     <p role="alert" className="text-xs text-[#8F2D24] mt-2">{uploadError}</p>
                   )}
