@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Link2, RefreshCw, Share2, Trash2, X } from 'lucide-react';
 import type { Recipe, SharedRecipe } from '../types/recipe';
 import { isUploadedPhotoKey } from '../lib/imageStore';
@@ -52,12 +52,12 @@ export function ShareRecipeModal({
     };
   }, [onClose]);
 
-  const localFallbackUrl = buildLocalShareUrl(recipe, authorName);
-  const shareUrl = cloudEnabled
-    ? shareId
-      ? buildCloudShareUrl(shareId)
-      : ''
-    : localFallbackUrl;
+  const shareUrl = useMemo(() => {
+    if (cloudEnabled) {
+      return shareId ? buildCloudShareUrl(shareId) : '';
+    }
+    return buildLocalShareUrl(recipe, authorName);
+  }, [cloudEnabled, shareId, recipe, authorName]);
 
   const hasLocalUpload = isUploadedPhotoKey(recipe.photoKey);
 

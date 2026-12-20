@@ -119,7 +119,19 @@ export function RecipeDetailView({
     setNotesDraft(recipe.notes || '');
     setNotesError(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [recipe.id, recipe.servings, recipe.notes, initialPantryQuery]);
+    // Only reset local cooking state and scroll when opening a different recipe.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recipe.id]);
+
+  useEffect(() => {
+    if (!editingNotes) {
+      setNotesDraft(recipe.notes || '');
+    }
+  }, [recipe.notes, editingNotes]);
+
+  useEffect(() => {
+    setPantryQuery(initialPantryQuery);
+  }, [initialPantryQuery]);
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -379,7 +391,7 @@ export function RecipeDetailView({
 
               {notebooks.length > 0 && (
                 <select
-                  aria-label="Assign notebook"
+                  aria-label="Assign shelf"
                   value={recipe.collectionId || ''}
                   onChange={(e) => onAssignNotebook(recipe, e.target.value)}
                   className="min-h-[44px] px-3.5 rounded-xl bg-cream border border-walnut-line text-sm text-espresso cursor-pointer"

@@ -26,10 +26,6 @@ interface RecipeCardProps {
   onToggleFavorite: (recipe: Recipe) => void;
 }
 
-function friendlyEffort(_totalMinutes: number, difficulty: string): string {
-  return formatDifficultyLabel(difficulty);
-}
-
 export function RecipeCard({
   recipe,
   notebookName,
@@ -43,17 +39,21 @@ export function RecipeCard({
   const totalMinutes = (recipe.prepMinutes || 0) + (recipe.cookMinutes || 0);
   const [addingMissing, setAddingMissing] = useState(false);
   const [addedMissing, setAddedMissing] = useState(false);
+  const [missingError, setMissingError] = useState<string | null>(null);
 
   const handleAddMissing = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!matchSummary || !onAddMissingToGroceries || matchSummary.missingLines.length === 0) {
       return;
     }
+    setMissingError(null);
     setAddingMissing(true);
     try {
       await onAddMissingToGroceries(matchSummary.missingLines, recipe.title);
       setAddedMissing(true);
       window.setTimeout(() => setAddedMissing(false), 2600);
+    } catch {
+      setMissingError('Could not update your Market List.');
     } finally {
       setAddingMissing(false);
     }
@@ -190,6 +190,11 @@ export function RecipeCard({
                   )}
                 </button>
               )}
+              {missingError && (
+                <p role="alert" className="text-[11px] font-medium text-[#8F2D24]">
+                  {missingError}
+                </p>
+              )}
             </>
           )}
         </div>
@@ -202,7 +207,7 @@ export function RecipeCard({
           onClick={() => onOpen(recipe)}
           className="text-left truncate tabular-nums hover:text-espresso transition-colors cursor-pointer"
         >
-          Serves {recipe.servings} · {friendlyEffort(totalMinutes, recipe.difficulty)}
+          Serves {recipe.servings} · {formatDifficultyLabel(recipe.difficulty)}
           {recipe.timesCooked > 0 && (
             <span className="ml-1.5 text-sage font-medium">
               · Made {recipe.timesCooked}×

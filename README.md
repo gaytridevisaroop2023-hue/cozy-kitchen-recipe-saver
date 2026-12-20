@@ -13,7 +13,7 @@
 
 <br />
 
-[Live Website](https://cupboard-crumb.ai.studio/) · [Features](#-features) · [Screenshots](#-screenshots) · [Tech Stack](#-technologies-used) · [Getting Started](#-installation--local-setup) · [Future Improvements](#-future-improvements)
+[Live Website](https://cupboard-crumb.ai.studio/) · [Features](#features) · [Screenshots](#screenshots) · [Tech Stack](#technologies-used) · [Getting Started](#installation) · [Future Improvements](#future-improvements)
 
 </div>
 
@@ -46,21 +46,24 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
 - **User Profile Modal** displaying saved recipes, favourites, total times cooked, shared link count, verification status, editable kitchen display name, preferred measurement units (`US` / `Metric`), and secure sign-out
 
 ### Recipe Management & Home Collection
-- **Warm Editorial Homepage** featuring the original cream, beige, roasted coffee brown, caramel, and sage palette with 12 homemade starter recipes (*Aloo Sabzi, Mix Vegetable Curry, Chicken Chowmein, Vegetable Pasta, Chicken Karahi, Vegetable Fried Rice, Aloo Keema, Chicken Sandwich, Daal Chawal, Homemade Biryani, Shahi Tukray,* and *Chocolate Cake*)
+- **Warm Editorial Homepage** featuring the cream, beige, roasted coffee brown, caramel, and sage palette with **17 homemade starter recipes** (*Aloo ki Sabzi, Aloo Curry, Mix Vegetable Curry, Chicken Chowmein, Vegetable Chowmein, Vegetable Pasta, Palak Paneer, Masala Khichdi, Chicken Karahi, Vegetable Fried Rice, Aloo Keema, Chicken Sandwich, Vegetable Sandwiches, Daal Chawal, Homemade Biryani, Shahi Tukray,* and *Chocolate Cake*)
+- **Everyday Dishes to Start With** — curated 8-dish starter showcase with equal-height cards showing photography, cooking time, difficulty (`Easy`, `Medium`, `Hard`), ingredient count, Favourite toggle, and **View Recipe** button without duplicate cards
 - **Complete CRUD Operations** — create, view, edit, and delete recipes with inline confirmation (also cleans up linked shared copies and uploaded browser images)
-- **Rich Photo Support** — drag-and-drop or browse image uploads (compressed via HTML5 Canvas and stored in IndexedDB), curated dish photography presets, `https://` image URLs, and warm typographic fallback cards
-- **Quick-Paste Ingredient Parser**, reorderable cooking instructions, and inline validation
-- **Kitchen Shelves (Notebooks)** to group dishes into color-coded collections
-- **Weekly Meal Planner** (`Monday`–`Sunday` across `Breakfast`, `Lunch`, and `Dinner`) with searchable recipe picking and one-click sending of the entire week's ingredients to the Market List (stored locally per account/browser)
-- **Smart Market List** with quantity + unit controls, inline editing, duplicate ingredient merging (including fraction, Unicode fraction, and metric `g`/`kg` & `ml`/`l` combining), checkboxes, quick-add everyday staples, and one-click import from recipes or the weekly meal plan
+- **Rich Photo Support** — drag-and-drop or browse image uploads (compressed via HTML5 Canvas and stored in IndexedDB), curated dish photography presets with priority/async loading optimization, `https://` image URLs, and warm typographic fallback cards
+- **Quick-Paste Ingredient Parser**, reorderable cooking instructions, and accessible inline validation
+- **Kitchen Shelves (Notebooks)** to group dishes into color-coded collections with inline creation, keyboard support (`Escape`), and error feedback
+- **Weekly Meal Planner** (`Monday`–`Sunday` across `Breakfast`, `Lunch`, and `Dinner`) with searchable recipe picking (`Escape` to close) and one-click sending of the entire week's ingredients to the Market List (stored locally per account/browser)
+- **Smart Market List** with quantity + unit controls, inline editing, duplicate ingredient merging (including fraction, Unicode fraction, and metric `g`/`kg` & `ml`/`l` combining), checkboxes, quick-add everyday staples, and one-click import from missing recipe ingredients or the weekly meal plan
 
-### Cooking Experience & Discovery
+### Smart Search, Cooking Experience & Discovery
+- **Smart Ingredient-Based Search** — enter comma- or space-separated ingredients (with everyday synonyms such as `aloo`/`potato`, `palakh`/`spinach`, `chowein`/`chowmein`, `khidchdi`/`khichdi`, `coriander`/`cilantro`, and `capsicum`/`bell pepper`) to rank matching dishes
+- **Missing Ingredient Gap Analysis** — recipe cards and detail pages highlight matched (`Have`) vs. `Missing` ingredients and include one-click **Add missing to list** actions that merge cleanly into the Market List
 - **Full-Page Recipe View** with deep-linked URL hashes (`#recipe=<id>`) that survive page refreshes
 - **Live Serving Scaler** (`−` / `+` and `½×`, `1×`, `2×`) supporting Unicode fractions (`¼`, `½`, `¾`, `⅓`, `⅔`, `⅛`), mixed numbers, and decimals
-- **Inline Editable Kitchen Notes** saved persistently right inside every recipe page
-- **Interactive Checklists & Progress Bar** for ingredients and step-by-step instructions
-- **Built-in Kitchen Timer** with presets, custom minutes, pause/resume/reset, and a subtle Web Audio chime
-- **Recently Opened Strip** for quick access to dishes you just viewed (stored locally per account/browser)
+- **Guided Cooking Mode** — focused step-by-step overlay with progress bar, keyboard navigation (`←` / `→` / `Esc`), auto-detected step timer, collapsible scaled Ingredients checklist, step jump bar, and completion tracking
+- **Inline Editable Kitchen Notes** saved persistently inside every recipe page without resetting your current serving size or checked-off steps
+- **Interactive Checklists & Built-in Kitchen Timer** with presets, custom minutes, pause/resume/reset, and a subtle Web Audio chime
+- **Recently Viewed Recipes** section showing cards with photos, cooking times, difficulty levels, and clear-history controls (stored locally per account/browser)
 - **Print-Friendly Stylesheet** for clean printed recipe cards
 - **Search, Filter & Sort** across recipe titles, descriptions, sources, and ingredients; category tabs (`All`, `Breakfast`, `Lunch`, `Dinner`, `Snacks`, `Desserts`); and sorting (`Newest`, `Oldest first`, `Quickest`, `Most cooked`, `A to Z`)
 
@@ -96,12 +99,13 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
   <img src="src/assets/images/hero_cafe_table_1797678653971.jpg" alt="Cupboard & Crumb warm cafe aesthetic hero photography" width="100%" />
 </p>
 
-| Breakfast & Lunch | Cozy Mains | Desserts & Treats |
+| Everyday Curries | Noodles & Rice | Comfort Classics & Treats |
 | :---: | :---: | :---: |
-| <img src="src/assets/images/recipe_aloo_sabzi_1797695923462.jpg" alt="Aloo Sabzi" width="260" /> | <img src="src/assets/images/recipe_chicken_karahi_1797695925980.jpg" alt="Chicken Karahi" width="260" /> | <img src="src/assets/images/recipe_shahi_tukray_1797695923933.jpg" alt="Shahi Tukray" width="260" /> |
-| <img src="src/assets/images/recipe_mix_vegetable_curry_1797696067381.jpg" alt="Mix Vegetable Curry" width="260" /> | <img src="src/assets/images/recipe_homemade_biryani_1797695926435.jpg" alt="Homemade Biryani" width="260" /> | <img src="src/assets/images/recipe_chocolate_cake_1797695925219.jpg" alt="Chocolate Cake" width="260" /> |
+| <img src="src/assets/images/recipe_aloo_sabzi_1797695923462.jpg" alt="Aloo ki Sabzi" width="260" /> | <img src="src/assets/images/recipe_vegetable_chowmein_1797765114565.jpg" alt="Vegetable Chowmein" width="260" /> | <img src="src/assets/images/recipe_palak_paneer_1797765116710.jpg" alt="Palak Paneer" width="260" /> |
+| <img src="src/assets/images/recipe_aloo_curry_1797766177878.jpg" alt="Aloo Curry" width="260" /> | <img src="src/assets/images/recipe_masala_khichdi_1797765117675.jpg" alt="Masala Khichdi" width="260" /> | <img src="src/assets/images/recipe_vegetable_sandwiches_1797766176990.jpg" alt="Vegetable Sandwiches" width="260" /> |
+| <img src="src/assets/images/recipe_chicken_karahi_1797695925980.jpg" alt="Chicken Karahi" width="260" /> | <img src="src/assets/images/recipe_homemade_biryani_1797695926435.jpg" alt="Homemade Biryani" width="260" /> | <img src="src/assets/images/recipe_shahi_tukray_1797695923933.jpg" alt="Shahi Tukray" width="260" /> |
 
-> **Tip:** To showcase full interface captures in your portfolio, add PNG screenshots of the Home Collection, Recipe Detail Page, Meal Planner, and Market List under `docs/screenshots/` and link them above.
+> **Portfolio Note:** The gallery above displays the application's built-in hero and dish photography assets. To include full browser captures of the Home Collection, Recipe Detail Page, Cooking Mode, Meal Planner, and Market List in your GitHub repository, save PNG captures under `docs/screenshots/` and embed them in this section.
 
 ---
 
@@ -114,17 +118,18 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
 ├── src/
 │   ├── assets/images/        # Curated cafe hero and recipe photography
 │   ├── components/           # Modular UI components (Header, MealPlannerView,
-│   │                         # RecipeCard, RecipeDetailView, RecipeEditorModal,
-│   │                         # AuthModal, ProfileModal, ShareRecipeModal,
-│   │                         # SharedRecipeView, NotebooksView, GroceriesView)
-│   ├── data/starterRecipes.ts
+│   │                         # RecipeCard, RecipeDetailView, CookingModeModal,
+│   │                         # RecipeEditorModal, RecipePhoto, AuthModal,
+│   │                         # ProfileModal, ShareRecipeModal, SharedRecipeView,
+│   │                         # NotebooksView, GroceriesView, ErrorBoundary)
+│   ├── data/starterRecipes.ts # 17 homemade starter recipes with curated imagery
 │   ├── lib/
 │   │   ├── firebase.ts       # Firebase app, Auth persistence, Firestore helpers
-│   │   ├── grocery.ts        # Smart Market List parsing, staples & duplicate merging
+│   │   ├── grocery.ts        # Smart Market List merging & pantry search matching
 │   │   ├── imageStore.ts     # Canvas compression + IndexedDB image persistence
 │   │   ├── scaling.ts        # Validation limits & fraction-aware ingredient scaling
 │   │   └── share.ts          # Cloud share IDs, encoded local share links, clipboard
-│   ├── types/recipe.ts       # Shared TypeScript interfaces & category helpers
+│   ├── types/recipe.ts       # Shared TypeScript interfaces & difficulty labels
 │   ├── App.tsx               # App state, routing, auth/sync orchestration
 │   ├── index.css             # Tailwind v4 theme tokens & print styles
 │   └── main.tsx              # React entry point
