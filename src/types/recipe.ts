@@ -166,6 +166,12 @@ export const RECIPE_DIFFICULTIES: RecipeDifficulty[] = [
   'Weekend',
 ];
 
+export function formatDifficultyLabel(difficulty: RecipeDifficulty | string): 'Easy' | 'Medium' | 'Hard' {
+  if (difficulty === 'Weekend' || difficulty === 'Hard') return 'Hard';
+  if (difficulty === 'Moderate' || difficulty === 'Medium') return 'Medium';
+  return 'Easy';
+}
+
 export const CATEGORY_COLORS: Record<RecipeCategory, string> = {
   Breakfast: '#C48450',
   Lunch: '#6A7B68',

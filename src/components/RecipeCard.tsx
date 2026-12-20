@@ -1,5 +1,5 @@
 import { Heart, Pencil } from 'lucide-react';
-import type { Recipe } from '../types/recipe';
+import { formatDifficultyLabel, type Recipe } from '../types/recipe';
 import { formatMinutes } from '../lib/scaling';
 import { RecipePhoto } from './RecipePhoto';
 
@@ -12,10 +12,8 @@ interface RecipeCardProps {
   onToggleFavorite: (recipe: Recipe) => void;
 }
 
-function friendlyEffort(totalMinutes: number, difficulty: string): string {
-  if (totalMinutes > 0 && totalMinutes <= 25) return 'Quick make';
-  if (difficulty === 'Weekend') return 'Slow bake';
-  return difficulty;
+function friendlyEffort(_totalMinutes: number, difficulty: string): string {
+  return formatDifficultyLabel(difficulty);
 }
 
 export function RecipeCard({

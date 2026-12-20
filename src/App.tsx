@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import {
   RECIPE_CATEGORIES,
+  formatDifficultyLabel,
   normalizeCategory,
   type ActiveTab,
   type CardTone,
@@ -107,7 +108,7 @@ type SortOption = 'newest' | 'oldest' | 'quickest' | 'title' | 'most-cooked';
 
 const GUEST_RECIPES_KEY = 'cupboard_guest_recipes_v3';
 const LEGACY_GUEST_RECIPES_KEY = 'cupboard_guest_recipes_v2';
-const GUEST_STARTER_BACKFILL_KEY = 'cupboard_starters_added_v4';
+const GUEST_STARTER_BACKFILL_KEY = 'cupboard_starters_added_v5';
 const GUEST_NOTEBOOKS_KEY = 'cupboard_guest_notebooks_v2';
 const GUEST_GROCERIES_KEY = 'cupboard_guest_groceries_v3';
 const LEGACY_GUEST_GROCERIES_KEY = 'cupboard_guest_groceries_v2';
@@ -839,10 +840,14 @@ function RecipeBoxApp() {
 
   const everydaySuggestions = useMemo(() => {
     const desired: { id: string; label: string; titleHint: string }[] = [
-      { id: 'starter-aloo-sabzi', label: 'Potato Curry', titleHint: 'aloo sabzi' },
+      { id: 'starter-aloo-sabzi', label: 'Aloo ki Sabzi', titleHint: 'aloo sabzi' },
+      { id: 'starter-aloo-curry', label: 'Aloo Curry', titleHint: 'aloo curry' },
       { id: 'starter-vegetable-fried-rice', label: 'Vegetable Fried Rice', titleHint: 'vegetable fried rice' },
       { id: 'starter-chicken-chowmein', label: 'Chicken Chowmein', titleHint: 'chicken chowmein' },
       { id: 'starter-vegetable-pasta', label: 'Vegetable Pasta', titleHint: 'vegetable pasta' },
+      { id: 'starter-daal-chawal', label: 'Daal Chawal', titleHint: 'daal chawal' },
+      { id: 'starter-chicken-karahi', label: 'Chicken Karahi', titleHint: 'chicken karahi' },
+      { id: 'starter-vegetable-sandwiches', label: 'Vegetable Sandwiches', titleHint: 'vegetable sandwich' },
     ];
     const picked: { recipe: Recipe; eyebrow: string }[] = [];
     const seen = new Set<string>();
@@ -859,6 +864,19 @@ function RecipeBoxApp() {
     }
     return picked;
   }, [activeRecipes]);
+
+  const showEverydaySection =
+    activeTab === 'recipes' &&
+    !selectedNotebookId &&
+    !searchQuery &&
+    selectedCategory === 'All' &&
+    everydaySuggestions.length > 0;
+
+  const shelfRecipes = useMemo(() => {
+    if (!showEverydaySection) return visibleRecipes;
+    const everydayIds = new Set(everydaySuggestions.map((item) => item.recipe.id));
+    return visibleRecipes.filter((r) => !everydayIds.has(r.id));
+  }, [showEverydaySection, everydaySuggestions, visibleRecipes]);
 
   // Scoped local persistence for Recently Viewed recipes & Weekly Meal Plan
   const storageScope = user?.uid || 'guest';
@@ -1080,14 +1098,16 @@ function RecipeBoxApp() {
     if (!cloudEnabled || cloudRecipes.length === 0) return [];
     const existingIds = new Set(cloudRecipes.map((r) => r.id));
     const existingTitles = new Set(cloudRecipes.map((r) => r.title.trim().toLowerCase()));
-    const latestThree = new Set([
+    const latestStarters = new Set([
       'starter-vegetable-chowmein',
       'starter-palak-paneer',
       'starter-masala-khichdi',
+      'starter-aloo-curry',
+      'starter-vegetable-sandwiches',
     ]);
     return STARTER_RECIPES.filter(
       (s) =>
-        latestThree.has(s.id) &&
+        latestStarters.has(s.id) &&
         !existingIds.has(s.id) &&
         !existingTitles.has(s.title.trim().toLowerCase())
     );
@@ -2394,26 +2414,25 @@ function RecipeBoxApp() {
                       </div>
                     </section>
 
-                    {/* Everyday Pantry Suggestions Below Hero (hidden while filtering) */}
-                    {everydaySuggestions.length > 0 &&
-                      !searchQuery &&
-                      selectedCategory === 'All' && (
-                        <section
-                          aria-labelledby="pantry-suggestions-heading"
-                          className="space-y-4 pt-2 animate-fade-up"
-                        >
-                          <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <div>
-                              <h2
-                                id="pantry-suggestions-heading"
-                                className="font-display text-2xl sm:text-[26px] font-semibold text-espresso tracking-tight"
-                              >
-                                Everyday dishes to start with
-                              </h2>
-                              <p className="text-sm text-umber mt-0.5">
-                                Comforting homemade meals built from familiar pantry staples.
-                              </p>
-                            </div>
+                    {/* Everyday Dishes to Start With (8 curated everyday staples, zero duplicates below) */}
+                    {showEverydaySection && (
+                      <section
+                        aria-labelledby="pantry-suggestions-heading"
+                        className="space-y-5 pt-2 animate-fade-up"
+                      >
+                        <div className="flex flex-wrap items-end justify-between gap-3 pb-3 border-b border-walnut-line/70">
+                          <div>
+                            <h2
+                              id="pantry-suggestions-heading"
+                              className="font-display text-2xl sm:text-[28px] font-semibold text-espresso tracking-tight"
+                            >
+                              Everyday dishes to start with
+                            </h2>
+                            <p className="text-sm text-umber mt-1">
+                              Practical homemade recipes made from familiar pantry staples—save favourites or open any dish to start cooking.
+                            </p>
+                          </div>
+                          {shelfRecipes.length > 0 && (
                             <button
                               type="button"
                               onClick={() =>
@@ -2423,21 +2442,28 @@ function RecipeBoxApp() {
                               }
                               className="text-xs sm:text-[13px] font-medium text-roast hover:text-espresso underline underline-offset-4 cursor-pointer whitespace-nowrap"
                             >
-                              Browse all recipes
+                              More recipes below ({shelfRecipes.length})
                             </button>
-                          </div>
+                          )}
+                        </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-                            {everydaySuggestions.map(({ recipe, eyebrow }) => {
-                              const mins = (recipe.prepMinutes || 0) + (recipe.cookMinutes || 0);
-                              return (
-                                <button
-                                  key={recipe.id}
-                                  type="button"
-                                  onClick={() => setSelectedRecipeId(recipe.id)}
-                                  className="group text-left bg-milk border border-walnut-line/90 rounded-[20px] p-2 pb-3.5 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-1 hover:border-caramel/45 hover:shadow-[0_14px_28px_-18px_rgba(42,30,22,0.22)] cursor-pointer min-w-0 flex flex-col"
-                                >
-                                  <div className="rounded-[13px] overflow-hidden mb-3 bg-oat">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                          {everydaySuggestions.map(({ recipe, eyebrow }) => {
+                            const mins = (recipe.prepMinutes || 0) + (recipe.cookMinutes || 0);
+                            const ingredientCount = recipe.ingredients.length;
+                            const diffLabel = formatDifficultyLabel(recipe.difficulty);
+                            return (
+                              <article
+                                key={recipe.id}
+                                className="group flex flex-col h-full bg-milk border border-walnut-line/90 rounded-[22px] p-2.5 pb-4 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-1 hover:border-caramel/45 hover:shadow-[0_16px_32px_-18px_rgba(42,30,22,0.22)] min-w-0"
+                              >
+                                <div className="relative rounded-[14px] overflow-hidden bg-oat">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedRecipeId(recipe.id)}
+                                    className="block w-full text-left cursor-pointer"
+                                    aria-label={`View recipe: ${recipe.title}`}
+                                  >
                                     <RecipePhoto
                                       title={recipe.title}
                                       category={recipe.category}
@@ -2446,24 +2472,82 @@ function RecipeBoxApp() {
                                       cardTone={recipe.cardTone}
                                       aspectClassName="aspect-[4/3]"
                                     />
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleToggleFavorite(recipe);
+                                    }}
+                                    aria-label={
+                                      recipe.isFavorite
+                                        ? `Remove ${recipe.title} from favourites`
+                                        : `Save ${recipe.title} to favourites`
+                                    }
+                                    aria-pressed={recipe.isFavorite}
+                                    className={`absolute top-2.5 right-2.5 min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center backdrop-blur-md transition-[background-color,color,transform] active:scale-95 cursor-pointer ${
+                                      recipe.isFavorite
+                                        ? 'bg-milk/95 text-roast shadow-sm'
+                                        : 'bg-espresso/32 text-milk hover:bg-milk/95 hover:text-espresso'
+                                    }`}
+                                  >
+                                    <Heart
+                                      className="w-4 h-4"
+                                      fill={recipe.isFavorite ? 'currentColor' : 'none'}
+                                      strokeWidth={1.9}
+                                    />
+                                  </button>
+                                </div>
+
+                                <div className="flex flex-col flex-1 px-2 pt-3.5 min-w-0">
+                                  <div className="text-[11px] font-medium text-roast mb-1 truncate">
+                                    {eyebrow !== recipe.title ? `${eyebrow} · ${recipe.category}` : recipe.category}
                                   </div>
-                                  <div className="px-1.5 min-w-0">
-                                    <div className="text-[11px] font-medium text-roast mb-0.5 truncate">
-                                      {eyebrow === recipe.title ? recipe.category : `${eyebrow} · ${recipe.category}`}
-                                    </div>
-                                    <h3 className="font-display text-[17px] font-semibold text-espresso group-hover:text-roast transition-colors leading-snug truncate">
+
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedRecipeId(recipe.id)}
+                                    className="text-left cursor-pointer min-w-0"
+                                  >
+                                    <h3 className="font-display text-[18px] font-semibold text-espresso group-hover:text-roast transition-colors leading-snug line-clamp-1">
                                       {recipe.title}
                                     </h3>
-                                    <div className="text-xs text-muted mt-1 tabular-nums">
-                                      {mins > 0 ? `About ${formatMinutes(mins)}` : 'No bake'} · Serves {recipe.servings}
+                                  </button>
+
+                                  <dl className="mt-2.5 mb-4 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted tabular-nums">
+                                    <div>
+                                      <dt className="sr-only">Cooking time</dt>
+                                      <dd>{mins > 0 ? formatMinutes(mins) : 'No cook'}</dd>
                                     </div>
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </section>
-                      )}
+                                    <span aria-hidden="true">·</span>
+                                    <div>
+                                      <dt className="sr-only">Difficulty</dt>
+                                      <dd>{diffLabel}</dd>
+                                    </div>
+                                    <span aria-hidden="true">·</span>
+                                    <div>
+                                      <dt className="sr-only">Ingredients</dt>
+                                      <dd>
+                                        {ingredientCount} {ingredientCount === 1 ? 'ingredient' : 'ingredients'}
+                                      </dd>
+                                    </div>
+                                  </dl>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedRecipeId(recipe.id)}
+                                    className="mt-auto w-full min-h-[40px] px-4 rounded-xl bg-oat/85 hover:bg-espresso-btn hover:text-milk text-espresso text-xs sm:text-[13px] font-medium transition-colors cursor-pointer"
+                                  >
+                                    View Recipe
+                                  </button>
+                                </div>
+                              </article>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    )}
                   </>
                 )}
 
@@ -2735,30 +2819,43 @@ function RecipeBoxApp() {
                     </div>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {visibleRecipes.map((recipe) => {
-                      const matched = ingredientMatchMap[recipe.id];
-                      const matchedLabel =
-                        activeSearchTerms.length > 0 && matched?.length
-                          ? activeSearchTerms.length > 1
-                            ? `Matches ${matched.length} of ${activeSearchTerms.length}: ${matched.join(', ')}`
-                            : `Contains ${matched[0]}`
-                          : undefined;
-                      return (
-                        <RecipeCard
-                          key={recipe.id}
-                          recipe={recipe}
-                          notebookName={recipe.collectionId ? notebookNameMap[recipe.collectionId] : undefined}
-                          matchedLabel={matchedLabel}
-                          onOpen={(r) => setSelectedRecipeId(r.id)}
-                          onEdit={(r) => {
-                            setEditingRecipe(r);
-                            setEditorOpen(true);
-                          }}
-                          onToggleFavorite={handleToggleFavorite}
-                        />
-                      );
-                    })}
+                  <div className="space-y-4">
+                    {showEverydaySection && shelfRecipes.length > 0 && (
+                      <div className="flex flex-wrap items-baseline justify-between gap-2 pt-1">
+                        <h2 className="font-display text-xl sm:text-2xl font-semibold text-espresso tracking-tight">
+                          More from your recipe box
+                        </h2>
+                        <span className="text-xs text-muted tabular-nums">
+                          {shelfRecipes.length} more {shelfRecipes.length === 1 ? 'dish' : 'dishes'}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                      {shelfRecipes.map((recipe) => {
+                        const matched = ingredientMatchMap[recipe.id];
+                        const matchedLabel =
+                          activeSearchTerms.length > 0 && matched?.length
+                            ? activeSearchTerms.length > 1
+                              ? `Matches ${matched.length} of ${activeSearchTerms.length}: ${matched.join(', ')}`
+                              : `Contains ${matched[0]}`
+                            : undefined;
+                        return (
+                          <RecipeCard
+                            key={recipe.id}
+                            recipe={recipe}
+                            notebookName={recipe.collectionId ? notebookNameMap[recipe.collectionId] : undefined}
+                            matchedLabel={matchedLabel}
+                            onOpen={(r) => setSelectedRecipeId(r.id)}
+                            onEdit={(r) => {
+                              setEditingRecipe(r);
+                              setEditorOpen(true);
+                            }}
+                            onToggleFavorite={handleToggleFavorite}
+                          />
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </>

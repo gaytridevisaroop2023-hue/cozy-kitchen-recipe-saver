@@ -16,7 +16,7 @@ import {
   Timer,
   Trash2,
 } from 'lucide-react';
-import type { Recipe, RecipeCollection } from '../types/recipe';
+import { formatDifficultyLabel, type Recipe, type RecipeCollection } from '../types/recipe';
 import { formatIngredientLine, formatMinutes, scaleAmount } from '../lib/scaling';
 import { RecipePhoto } from './RecipePhoto';
 
@@ -286,7 +286,7 @@ export function RecipeDetailView({
 
           <div className="lg:col-span-6 p-6 sm:p-9 lg:p-11 flex flex-col justify-center bg-milk">
             <div className="font-display-soft text-sm text-roast mb-2">
-              {recipe.category} · {recipe.difficulty}
+              {recipe.category} · {formatDifficultyLabel(recipe.difficulty)}
               {recipe.source ? ` · ${recipe.source}` : ''}
             </div>
 
