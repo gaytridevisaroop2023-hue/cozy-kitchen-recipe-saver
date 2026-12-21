@@ -343,6 +343,7 @@ function RecipeBoxApp() {
   const [emailVerifiedState, setEmailVerifiedState] = useState(false);
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const [retryingSync, setRetryingSync] = useState(false);
+  const [syncRetryKey, setSyncRetryKey] = useState(0);
 
   const toastTimerRef = useRef<number | null>(null);
   const showToast = (msg: string) => {
@@ -899,7 +900,7 @@ function RecipeBoxApp() {
       unsubWorkspace();
       unsubReviews();
     };
-  }, [authReady, uid, userEmailVerified]);
+  }, [authReady, uid, userEmailVerified, syncRetryKey]);
 
   const activeRecipes = cloudEnabled ? cloudRecipes : guestRecipes;
   const activeNotebooks = cloudEnabled ? cloudNotebooks : guestNotebooks;
@@ -1179,29 +1180,28 @@ function RecipeBoxApp() {
 
   useEffect(() => {
     if (!selectedRecipeId) return;
-    setRecentRecipeIds((prev) => {
-      if (prev[0] === selectedRecipeId) return prev;
-      const next = [selectedRecipeId, ...prev.filter((id) => id !== selectedRecipeId)].slice(0, 6);
-      latestRecentIdsRef.current = next;
-      try {
-        localStorage.setItem(recentStorageKey, JSON.stringify(next));
-      } catch {
-        // Ignore storage quota errors
-      }
-      if (cloudEnabled && uid && !applyingRemoteWorkspaceRef.current) {
-        const nextJson = JSON.stringify(next);
-        if (nextJson !== lastSyncedRecentJsonRef.current) {
-          if (recentSyncTimerRef.current !== null) {
-            window.clearTimeout(recentSyncTimerRef.current);
-          }
-          recentSyncTimerRef.current = window.setTimeout(() => {
-            recentSyncTimerRef.current = null;
-            void writeWorkspaceCloud(latestMealPlanRef.current, next);
-          }, 1500);
+    const prev = latestRecentIdsRef.current;
+    if (prev[0] === selectedRecipeId) return;
+    const next = [selectedRecipeId, ...prev.filter((id) => id !== selectedRecipeId)].slice(0, 6);
+    latestRecentIdsRef.current = next;
+    setRecentRecipeIds(next);
+    try {
+      localStorage.setItem(recentStorageKey, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+    if (cloudEnabled && uid && !applyingRemoteWorkspaceRef.current) {
+      const nextJson = JSON.stringify(next);
+      if (nextJson !== lastSyncedRecentJsonRef.current) {
+        if (recentSyncTimerRef.current !== null) {
+          window.clearTimeout(recentSyncTimerRef.current);
         }
+        recentSyncTimerRef.current = window.setTimeout(() => {
+          recentSyncTimerRef.current = null;
+          void writeWorkspaceCloud(latestMealPlanRef.current, next);
+        }, 1500);
       }
-      return next;
-    });
+    }
   }, [selectedRecipeId, recentStorageKey, cloudEnabled, uid]);
 
   const recentRecipes = useMemo(() => {
@@ -1213,19 +1213,17 @@ function RecipeBoxApp() {
   }, [recentRecipeIds, activeRecipes]);
 
   const persistMealPlan = (updater: (prev: MealPlan) => MealPlan) => {
-    setMealPlan((prev) => {
-      const next = updater(prev);
-      latestMealPlanRef.current = next;
-      try {
-        localStorage.setItem(mealPlanStorageKey, JSON.stringify(next));
-      } catch {
-        // Ignore storage quota errors
-      }
-      if (cloudEnabled && uid) {
-        void writeWorkspaceCloud(next, latestRecentIdsRef.current);
-      }
-      return next;
-    });
+    const next = updater(latestMealPlanRef.current);
+    latestMealPlanRef.current = next;
+    setMealPlan(next);
+    try {
+      localStorage.setItem(mealPlanStorageKey, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+    if (cloudEnabled && uid) {
+      void writeWorkspaceCloud(next, latestRecentIdsRef.current);
+    }
   };
 
   const handleAssignMealSlot = (day: WeekDay, slot: MealSlot, recipeId: string) => {
@@ -2661,6 +2659,7 @@ function RecipeBoxApp() {
                 setRetryingSync(false);
                 if (result.ok) {
                   setCloudSyncError(null);
+                  setSyncRetryKey((k) => k + 1);
                   showToast('Reconnected to cloud sync.');
                 } else if (result.reason === 'offline') {
                   setCloudSyncError(

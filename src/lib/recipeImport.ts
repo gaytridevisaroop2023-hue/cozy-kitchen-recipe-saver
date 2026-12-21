@@ -19,7 +19,11 @@ export interface ImportedRecipeData {
 const MAX_URL_LENGTH = 2000;
 
 export function isPrivateOrLocalHostname(hostname: string): boolean {
-  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  const host = hostname
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.+$/, '');
   if (!host) return true;
   if (
     host === 'localhost' ||
@@ -48,12 +52,21 @@ export function isPrivateOrLocalHostname(hostname: string): boolean {
     return false;
   }
 
-  // IPv6 literal check (block loopback, unspecified, link-local, unique-local, mapped v4)
+  // IPv6 literal check (block loopback, unspecified, link-local, unique-local, mapped v4, NAT64, 6to4)
   if (host.includes(':')) {
     if (host === '::' || host === '::1' || host === '0:0:0:0:0:0:0:1') return true;
     if (host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) return true;
-    if (host.startsWith('::ffff:')) {
-      const mapped = host.slice('::ffff:'.length);
+    if (host.startsWith('64:ff9b:') || host.startsWith('2002:')) return true;
+    const mappedPrefixMatch = host.match(/^(?:::ffff:|0:0:0:0:0:ffff:)(.+)$/);
+    if (mappedPrefixMatch) {
+      const mapped = mappedPrefixMatch[1];
+      const hexPairMatch = mapped.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+      if (hexPairMatch) {
+        const hi = parseInt(hexPairMatch[1], 16);
+        const lo = parseInt(hexPairMatch[2], 16);
+        const dotted = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+        return isPrivateOrLocalHostname(dotted);
+      }
       return isPrivateOrLocalHostname(mapped);
     }
   }
