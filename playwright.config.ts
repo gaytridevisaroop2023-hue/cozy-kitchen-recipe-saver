@@ -1,7 +1,22 @@
+import { existsSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 
 const PORT = process.env.E2E_PORT || '4173';
 const BASE_URL = process.env.E2E_BASE_URL || `http://127.0.0.1:${PORT}`;
+
+const FALLBACK_CHROMIUM_PATHS = [
+  process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+  '/ms-playwright/chromium_headless_shell-1247/chrome-headless-shell-linux64/chrome-headless-shell',
+  '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell',
+].filter((p): p is string => Boolean(p));
+
+const resolvedExecutablePath = FALLBACK_CHROMIUM_PATHS.find((p) => existsSync(p));
+const launchOptions = resolvedExecutablePath
+  ? {
+      executablePath: resolvedExecutablePath,
+      args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    }
+  : undefined;
 
 export default defineConfig({
   testDir: './e2e',
@@ -14,6 +29,7 @@ export default defineConfig({
     baseURL: BASE_URL,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
+    ...(launchOptions ? { launchOptions } : {}),
   },
   projects: [
     {

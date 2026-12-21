@@ -95,6 +95,7 @@ export function NotebooksView({
       {showForm && (
         <form
           onSubmit={handleSubmit}
+          noValidate
           onKeyDown={(e) => {
             if (e.key === 'Escape') handleCloseForm();
           }}

@@ -5,12 +5,33 @@ import {
   GoogleAuthProvider,
   setPersistence,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+} from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+function createFirestoreDb() {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        ignoreUndefinedProperties: true,
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db = createFirestoreDb();
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 setPersistence(auth, browserLocalPersistence).catch(() => {
@@ -93,13 +114,47 @@ export function getFriendlyAuthError(error: unknown): { code: string; message: s
   }
 }
 
-export async function testConnection(): Promise<void> {
+export interface ConnectionCheckResult {
+  ok: boolean;
+  reason: 'connected' | 'offline' | 'config';
+}
+
+export async function testConnection(): Promise<ConnectionCheckResult> {
+  if (
+    !firebaseConfig.projectId ||
+    !firebaseConfig.apiKey ||
+    !firebaseConfig.firestoreDatabaseId
+  ) {
+    console.error('Please check your Firebase configuration.');
+    return { ok: false, reason: 'config' };
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { ok: false, reason: 'offline' };
+  }
+
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
+    return { ok: true, reason: 'connected' };
   } catch (error) {
-    if (error instanceof Error && error.message.toLowerCase().includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    const err = error as { code?: string; message?: string };
+    const code = typeof err?.code === 'string' ? err.code : '';
+    const message = (err?.message || '').toLowerCase();
+
+    // A permission-denied or not-found response confirms the Firestore backend is reachable.
+    if (code === 'permission-denied' || code === 'not-found') {
+      return { ok: true, reason: 'connected' };
     }
+
+    if (
+      code === 'unavailable' ||
+      message.includes('the client is offline') ||
+      message.includes('could not reach cloud firestore')
+    ) {
+      return { ok: false, reason: 'offline' };
+    }
+
+    return { ok: false, reason: 'config' };
   }
 }
 

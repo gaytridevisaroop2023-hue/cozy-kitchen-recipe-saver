@@ -342,6 +342,7 @@ function RecipeBoxApp() {
   const [checkingVerification, setCheckingVerification] = useState(false);
   const [emailVerifiedState, setEmailVerifiedState] = useState(false);
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const [retryingSync, setRetryingSync] = useState(false);
 
   const toastTimerRef = useRef<number | null>(null);
   const showToast = (msg: string) => {
@@ -2653,13 +2654,27 @@ function RecipeBoxApp() {
             <span>{cloudSyncError}</span>
             <button
               type="button"
-              onClick={() => {
-                setCloudSyncError(null);
-                void testConnection();
+              disabled={retryingSync}
+              onClick={async () => {
+                setRetryingSync(true);
+                const result = await testConnection();
+                setRetryingSync(false);
+                if (result.ok) {
+                  setCloudSyncError(null);
+                  showToast('Reconnected to cloud sync.');
+                } else if (result.reason === 'offline') {
+                  setCloudSyncError(
+                    'Still unable to reach Cloud Firestore. Check your internet connection and try again.'
+                  );
+                } else {
+                  setCloudSyncError(
+                    'Unable to reach Cloud Firestore right now. Your local changes remain safe.'
+                  );
+                }
               }}
-              className="min-h-[32px] px-3 rounded-lg bg-milk border border-[#EBCBC5] text-[#7A241C] font-medium hover:bg-cream cursor-pointer whitespace-nowrap"
+              className="min-h-[32px] px-3 rounded-lg bg-milk border border-[#EBCBC5] text-[#7A241C] font-medium hover:bg-cream cursor-pointer whitespace-nowrap disabled:opacity-60"
             >
-              Retry
+              {retryingSync ? 'Checking...' : 'Retry'}
             </button>
           </div>
         )}
@@ -3357,7 +3372,11 @@ function RecipeBoxApp() {
 
                 {/* Recipe Photo Card Grid */}
                 {dataLoading && cloudEnabled ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                  <div
+                    role="status"
+                    aria-label="Loading recipes"
+                    className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"
+                  >
                     {[1, 2, 3].map((n) => (
                       <div
                         key={n}

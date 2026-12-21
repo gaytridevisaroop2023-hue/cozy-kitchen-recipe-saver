@@ -287,4 +287,34 @@ test.describe('Cupboard & Crumb end-to-end flows', () => {
       'page'
     );
   });
+
+  test('favourites toggle updates the Favourites tab and persists across reload', async ({
+    page,
+  }) => {
+    await page.goto('/');
+
+    // Pick a recipe that is not currently favourited
+    const unfavouritedBtn = page.getByRole('button', { name: /^Save .+ to favourites$/i }).first();
+    const label = (await unfavouritedBtn.getAttribute('aria-label')) || '';
+    const match = label.match(/^Save (.+) to favourites$/i);
+    expect(match).not.toBeNull();
+    const recipeTitle = match![1];
+
+    await unfavouritedBtn.click();
+
+    // Open Favourites tab and confirm it appears
+    await openNavTab(page, 'Favourites');
+    await expect(page.getByRole('button', { name: `Open recipe: ${recipeTitle}` }).first()).toBeVisible();
+
+    // Reload and confirm persistence
+    await page.reload();
+    await openNavTab(page, 'Favourites');
+    await expect(page.getByRole('button', { name: `Open recipe: ${recipeTitle}` }).first()).toBeVisible();
+
+    // Toggle it back off inside the recipe detail view (or card) so state stays clean
+    await page.getByRole('button', { name: `Open recipe: ${recipeTitle}` }).first().click();
+    await page.getByRole('button', { name: 'Remove from favourites' }).click();
+    await openNavTab(page, 'Favourites');
+    await expect(page.getByRole('button', { name: `Open recipe: ${recipeTitle}` })).toHaveCount(0);
+  });
 });
