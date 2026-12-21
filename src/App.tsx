@@ -2460,6 +2460,9 @@ function RecipeBoxApp() {
     if (tab !== 'recipes') {
       setSelectedNotebookId(null);
     }
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
   };
 
   const handleMoodShortcut = (mood: 'quick' | 'breakfast' | 'desserts') => {
@@ -2557,7 +2560,8 @@ function RecipeBoxApp() {
             ) : (
               <span className="truncate">
                 <span className="font-display-soft text-sm text-espresso">{timeGreeting}.</span>
-                <span className="text-umber"> All changes stay saved in this browser—sign in to sync everywhere.</span>
+                <span className="sm:hidden text-umber"> Saved locally.</span>
+                <span className="hidden sm:inline text-umber"> All changes stay saved in this browser—sign in to sync everywhere.</span>
               </span>
             )}
           </div>
@@ -2780,7 +2784,7 @@ function RecipeBoxApp() {
                                 type="search"
                                 value={ingredientInput}
                                 onChange={(e) => setIngredientInput(e.target.value)}
-                                placeholder="What ingredients do you have? e.g. potatoes, tomatoes, onions..."
+                                placeholder="Try potatoes, tomatoes, onions..."
                                 aria-label="What ingredients do you have?"
                                 className="w-full min-h-[44px] pl-9 pr-8 bg-transparent text-sm text-espresso placeholder:text-muted focus:outline-none focus-visible:outline-none"
                               />
@@ -2808,83 +2812,87 @@ function RecipeBoxApp() {
                         </form>
 
                         {/* Quick Pantry Ideas & Write Recipe Action */}
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs sm:text-[13px] mb-5">
+                        <div className="flex flex-wrap items-center gap-x-2.5 sm:gap-x-3 gap-y-1.5 text-[11.5px] sm:text-[13px] mb-5">
                           <span className="text-muted">Try:</span>
                           {['potatoes, tomatoes', 'chicken, garlic', 'rice, carrots', 'pasta'].map((sample) => (
                             <button
                               key={sample}
                               type="button"
                               onClick={() => handleFindRecipesByIngredients(sample)}
-                              className="font-medium text-espresso underline decoration-walnut-line underline-offset-4 hover:decoration-roast hover:text-roast transition-colors cursor-pointer"
+                              className="font-medium text-espresso underline decoration-walnut-line underline-offset-4 hover:decoration-roast hover:text-roast transition-colors cursor-pointer whitespace-nowrap"
                             >
                               {sample}
                             </button>
                           ))}
                         </div>
 
-                        <div className="pt-4 border-t border-walnut-line/70 flex flex-wrap items-center gap-x-5 gap-y-2.5 text-xs sm:text-[13px]">
-                          <button
-                            type="button"
-                            onClick={handleOpenAddRecipe}
-                            className="inline-flex items-center gap-1.5 font-medium text-espresso hover:text-roast transition-colors whitespace-nowrap cursor-pointer"
-                          >
-                            <Plus className="w-3.5 h-3.5 text-roast" />
-                            Write a recipe
-                          </button>
-
-                          {cloudEnabled && cloudRecipes.length === 0 && (
+                        <div className="pt-4 border-t border-walnut-line/70 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-x-5 gap-y-2.5 text-xs sm:text-[13px]">
+                          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                             <button
                               type="button"
-                              disabled={seedingStarters}
-                              onClick={handleSeedStarters}
-                              className="inline-flex items-center gap-1.5 font-medium text-roast hover:text-espresso transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                              onClick={handleOpenAddRecipe}
+                              className="inline-flex items-center gap-1.5 font-medium text-espresso hover:text-roast transition-colors whitespace-nowrap cursor-pointer"
                             >
-                              <BookOpen className="w-3.5 h-3.5" />
-                              {seedingStarters ? 'Adding...' : `Add ${STARTER_RECIPES.length} homemade recipes`}
+                              <Plus className="w-3.5 h-3.5 text-roast" />
+                              Write a recipe
                             </button>
-                          )}
 
-                          {cloudEnabled && missingCloudStarters.length > 0 && (
+                            {cloudEnabled && cloudRecipes.length === 0 && (
+                              <button
+                                type="button"
+                                disabled={seedingStarters}
+                                onClick={handleSeedStarters}
+                                className="inline-flex items-center gap-1.5 font-medium text-roast hover:text-espresso transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                              >
+                                <BookOpen className="w-3.5 h-3.5" />
+                                {seedingStarters ? 'Adding...' : `Add ${STARTER_RECIPES.length} homemade recipes`}
+                              </button>
+                            )}
+
+                            {cloudEnabled && missingCloudStarters.length > 0 && (
+                              <button
+                                type="button"
+                                disabled={seedingStarters}
+                                onClick={handleAddMissingStarters}
+                                className="inline-flex items-center gap-1.5 font-medium text-roast hover:text-espresso transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                {seedingStarters
+                                  ? 'Adding...'
+                                  : `Add ${missingCloudStarters.length} new dishes`}
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                            <span className="text-walnut-line hidden sm:inline mr-2" aria-hidden="true">|</span>
+                            <span className="text-muted whitespace-nowrap">In the mood for</span>
                             <button
                               type="button"
-                              disabled={seedingStarters}
-                              onClick={handleAddMissingStarters}
-                              className="inline-flex items-center gap-1.5 font-medium text-roast hover:text-espresso transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                              onClick={() => handleMoodShortcut('quick')}
+                              className="font-medium text-espresso underline decoration-walnut-line underline-offset-4 hover:decoration-roast hover:text-roast transition-colors cursor-pointer whitespace-nowrap"
                             >
-                              <Plus className="w-3.5 h-3.5" />
-                              {seedingStarters
-                                ? 'Adding...'
-                                : `Add ${missingCloudStarters.length} new dishes`}
+                              Quick
                             </button>
-                          )}
-
-                          <span className="text-walnut-line hidden sm:inline" aria-hidden="true">|</span>
-                          <span className="text-muted">In the mood for</span>
-                          <button
-                            type="button"
-                            onClick={() => handleMoodShortcut('quick')}
-                            className="font-medium text-espresso underline decoration-walnut-line underline-offset-4 hover:decoration-roast hover:text-roast transition-colors cursor-pointer"
-                          >
-                            Something quick
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleMoodShortcut('breakfast')}
-                            className="font-medium text-espresso underline decoration-walnut-line underline-offset-4 hover:decoration-roast hover:text-roast transition-colors cursor-pointer"
-                          >
-                            Warm breakfast
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleMoodShortcut('desserts')}
-                            className="font-medium text-espresso underline decoration-walnut-line underline-offset-4 hover:decoration-roast hover:text-roast transition-colors cursor-pointer"
-                          >
-                            Sweet dessert
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoodShortcut('breakfast')}
+                              className="font-medium text-espresso underline decoration-walnut-line underline-offset-4 hover:decoration-roast hover:text-roast transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              Breakfast
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoodShortcut('desserts')}
+                              className="font-medium text-espresso underline decoration-walnut-line underline-offset-4 hover:decoration-roast hover:text-roast transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              Dessert
+                            </button>
+                          </div>
                         </div>
                       </div>
 
-                      <div className="lg:col-span-6 min-w-0 p-2.5 bg-milk border border-walnut-line rounded-[26px] shadow-[0_18px_40px_-24px_rgba(42,30,22,0.24)] flex">
+                      <div className="lg:col-span-6 min-w-0 p-2.5 bg-milk border border-walnut-line rounded-[26px] shadow-[0_10px_28px_-22px_rgba(42,30,22,0.16)] flex">
                         <div className="relative w-full min-h-[240px] sm:min-h-[300px] lg:min-h-[380px] rounded-[18px] overflow-hidden bg-oat">
                           <img
                             src={HERO_IMAGE_PATH}
@@ -2972,15 +2980,15 @@ function RecipeBoxApp() {
                             <span className="text-[11.5px] font-medium text-muted shrink-0">
                               Recently added
                             </span>
-                            <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
                               {recentlyAddedRecipes.map((rec) => (
                                 <button
                                   key={rec.id}
                                   type="button"
                                   onClick={() => setSelectedRecipeId(rec.id)}
-                                  className="inline-flex items-center gap-2 pr-2.5 pl-1 py-1 rounded-xl bg-milk border border-walnut-line/80 hover:border-caramel/55 text-xs text-espresso transition-colors cursor-pointer max-w-full"
+                                  className="inline-flex items-center gap-2 pr-2.5 pl-1 py-1 rounded-lg hover:bg-oat/75 text-xs text-espresso transition-colors cursor-pointer max-w-full"
                                 >
-                                  <span className="w-6 h-6 rounded-lg overflow-hidden shrink-0 bg-oat">
+                                  <span className="w-6 h-6 rounded-md overflow-hidden shrink-0 bg-oat">
                                     <RecipePhoto
                                       title={rec.title}
                                       category={rec.category}
@@ -2988,6 +2996,7 @@ function RecipeBoxApp() {
                                       photoUrl={rec.photoUrl}
                                       cardTone={rec.cardTone}
                                       aspectClassName="aspect-square"
+                                      priority
                                     />
                                   </span>
                                   <span className="font-medium truncate max-w-[160px]">
@@ -3042,7 +3051,7 @@ function RecipeBoxApp() {
                             return (
                               <article
                                 key={recipe.id}
-                                className="group flex flex-col h-full bg-milk border border-walnut-line/90 rounded-[22px] p-2.5 pb-4 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-caramel/45 hover:shadow-[0_12px_26px_-18px_rgba(42,30,22,0.2)] min-w-0"
+                                className="group flex flex-col h-full bg-milk border border-walnut-line/90 rounded-[22px] p-2.5 pb-4 transition-[box-shadow,border-color] duration-200 hover:border-caramel/45 hover:shadow-[0_8px_20px_-16px_rgba(42,30,22,0.16)] min-w-0"
                               >
                                 <div className="relative rounded-[14px] overflow-hidden bg-oat">
                                   <button

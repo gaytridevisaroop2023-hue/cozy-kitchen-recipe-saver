@@ -345,7 +345,7 @@ export function RecipeDetailView({
       </div>
 
       {/* Main Editorial Spread Card */}
-      <div className="bg-milk border border-walnut-line rounded-3xl overflow-hidden shadow-[0_14px_38px_-24px_rgba(42,30,22,0.2)] print-reset">
+      <div className="bg-milk border border-walnut-line rounded-3xl overflow-hidden shadow-[0_10px_28px_-22px_rgba(42,30,22,0.16)] print-reset">
         {/* Hero Split */}
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch border-b border-walnut-line">
           <div className="lg:col-span-6 p-3 sm:p-4 lg:p-5 bg-cream/60 flex">
@@ -757,12 +757,12 @@ export function RecipeDetailView({
                   >
                     Estimated Nutrition
                   </h3>
-                  <span className="text-[11px] font-medium text-roast uppercase tracking-wide">
+                  <span className="text-xs text-roast">
                     Estimate · per serving
                   </span>
                 </div>
 
-                <dl className="grid grid-cols-5 gap-2 text-center pt-1">
+                <dl className="grid grid-cols-5 divide-x divide-walnut-line/70 text-center py-2 border-y border-walnut-line/70">
                   {[
                     { label: 'Calories', value: `${nutritionEstimate.calories}` },
                     { label: 'Protein', value: `${nutritionEstimate.proteinG}g` },
@@ -772,7 +772,7 @@ export function RecipeDetailView({
                   ].map((stat) => (
                     <div
                       key={stat.label}
-                      className="py-2 px-1 rounded-xl bg-milk border border-walnut-line/70"
+                      className="px-1"
                     >
                       <dd className="text-sm font-semibold text-espresso tabular-nums">
                         {stat.value}
@@ -799,22 +799,12 @@ export function RecipeDetailView({
                   Cooking Instructions
                 </h2>
                 <p className="no-print text-xs text-muted mt-0.5">
-                  Tap any step as you finish it, or launch guided Cooking Mode.
+                  Tap any step as you finish it.
                 </p>
               </div>
-              <div className="no-print flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setCookingModeOpen(true)}
-                  className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-lg bg-oat hover:bg-beige text-espresso text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <ChefHat className="w-3.5 h-3.5 text-roast" />
-                  <span>Cooking Mode</span>
-                </button>
-                <span className="text-xs font-medium text-umber tabular-nums whitespace-nowrap">
-                  {completedStepCount} of {recipe.steps.length} done
-                </span>
-              </div>
+              <span className="no-print text-xs font-medium text-umber tabular-nums whitespace-nowrap">
+                {completedStepCount} of {recipe.steps.length} done
+              </span>
             </div>
 
             {/* Step Progress Bar */}

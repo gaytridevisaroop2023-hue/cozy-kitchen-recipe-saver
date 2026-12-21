@@ -85,14 +85,6 @@ export function CookingModeModal({
   const suggestedMinutes = useMemo(() => detectStepMinutes(currentStep), [currentStep]);
 
   useEffect(() => {
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, []);
-
-  useEffect(() => {
     setWakeLockSupported(
       typeof navigator !== 'undefined' &&
         'wakeLock' in navigator &&
@@ -203,8 +195,8 @@ export function CookingModeModal({
         {/* Top Bar */}
         <header className="px-4 sm:px-7 py-3.5 sm:py-4 bg-milk border-b border-walnut-line flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-[11px] font-medium text-roast uppercase tracking-wide">
-              Distraction-free Cooking Mode
+            <div className="font-display-soft text-xs text-roast">
+              Cooking mode
             </div>
             <h2
               id="cooking-mode-title"

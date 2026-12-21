@@ -186,7 +186,7 @@ export function MealPlannerView({
           return (
             <div
               key={day}
-              className="rounded-2xl bg-milk border border-walnut-line p-4 flex flex-col gap-3"
+              className="rounded-2xl bg-milk border border-walnut-line p-3.5 flex flex-col gap-3"
             >
               <div className="flex items-baseline justify-between pb-2 border-b border-walnut-line/70">
                 <h2 className="font-display text-lg font-semibold text-espresso">
@@ -210,13 +210,13 @@ export function MealPlannerView({
                       </div>
 
                       {recipe ? (
-                        <div className="flex items-center gap-2.5 p-2 rounded-xl bg-cream border border-walnut-line/80 hover:border-caramel/50 transition-colors">
+                        <div className="flex items-center gap-1.5 p-1.5 rounded-xl bg-cream border border-walnut-line/80 hover:border-caramel/50 transition-colors">
                           <button
                             type="button"
                             onClick={() => onOpenRecipe(recipe)}
-                            className="flex-1 flex items-center gap-2.5 text-left min-w-0 cursor-pointer"
+                            className="flex-1 flex items-center gap-2 text-left min-w-0 cursor-pointer"
                           >
-                            <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0">
+                            <div className="w-9 h-9 rounded-lg overflow-hidden shrink-0">
                               <RecipePhoto
                                 title={recipe.title}
                                 category={recipe.category}
@@ -235,7 +235,7 @@ export function MealPlannerView({
                               </div>
                             </div>
                           </button>
-                          <div className="flex items-center gap-0.5 shrink-0">
+                          <div className="flex items-center shrink-0">
                             <button
                               type="button"
                               onClick={() => {
@@ -244,7 +244,7 @@ export function MealPlannerView({
                               }}
                               aria-label={`Change ${day} ${slot.label} recipe`}
                               title="Change recipe"
-                              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-muted hover:text-espresso hover:bg-oat/60 cursor-pointer"
+                              className="min-h-[36px] min-w-[36px] xl:min-h-[30px] xl:min-w-[28px] flex items-center justify-center rounded-lg text-muted hover:text-espresso hover:bg-oat/60 cursor-pointer"
                             >
                               <RefreshCw className="w-3.5 h-3.5" />
                             </button>
@@ -253,7 +253,7 @@ export function MealPlannerView({
                               onClick={() => onRemoveSlot(day, slot.id)}
                               aria-label={`Remove ${recipe.title} from ${day} ${slot.label}`}
                               title="Remove"
-                              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-muted hover:text-[#8F2D24] hover:bg-oat/60 cursor-pointer"
+                              className="min-h-[36px] min-w-[36px] xl:min-h-[30px] xl:min-w-[28px] flex items-center justify-center rounded-lg text-muted hover:text-[#8F2D24] hover:bg-oat/60 cursor-pointer"
                             >
                               <X className="w-3.5 h-3.5" />
                             </button>

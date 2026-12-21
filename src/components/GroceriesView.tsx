@@ -321,7 +321,7 @@ export function GroceriesView({
   };
 
   return (
-    <section className="max-w-3xl space-y-6 animate-fade-up">
+    <section className="max-w-3xl mx-auto space-y-6 animate-fade-up">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-walnut-line">
         <div>
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-espresso tracking-tight">
@@ -403,14 +403,14 @@ export function GroceriesView({
               setNewName(e.target.value);
               if (addError) setAddError(null);
             }}
-            placeholder="Ingredient, e.g., potatoes, onions, tomatoes..."
+            placeholder="e.g., potatoes, onions, tomatoes..."
             aria-label="Add a market list item"
             className="sm:col-span-6 min-h-[46px] px-4 rounded-xl bg-milk border border-walnut-line text-sm text-espresso placeholder:text-muted"
           />
           <button
             type="submit"
             disabled={adding || !newName.trim()}
-            className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 min-h-[46px] px-4 rounded-xl bg-espresso-btn hover:bg-espresso-hover text-milk text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 min-h-[46px] px-4 rounded-xl bg-espresso-btn hover:bg-espresso-hover text-milk text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45"
           >
             <Plus className="w-4 h-4" />
             Add

@@ -62,7 +62,7 @@ export function RecipeCard({
   };
 
   return (
-    <article className="group flex flex-col h-full bg-milk border border-walnut-line/90 rounded-[22px] p-2.5 pb-4 transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-caramel/45 hover:shadow-[0_12px_26px_-18px_rgba(42,30,22,0.2)] animate-fade-up">
+    <article className="group flex flex-col h-full bg-milk border border-walnut-line/90 rounded-[22px] p-2.5 pb-4 transition-[box-shadow,border-color] duration-200 hover:border-caramel/45 hover:shadow-[0_8px_20px_-16px_rgba(42,30,22,0.16)]">
       {/* Printed Cookbook Photo Frame */}
       <div className="relative rounded-[14px] overflow-hidden">
         <button
