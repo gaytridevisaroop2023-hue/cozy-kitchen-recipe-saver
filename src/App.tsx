@@ -1623,6 +1623,47 @@ function RecipeBoxApp() {
     }
   };
 
+  const pruneDeletedRecipeFromWorkspace = (deletedId: string) => {
+    const hasInPlan = Object.values(latestMealPlanRef.current).includes(deletedId);
+    const hasInRecent = latestRecentIdsRef.current.includes(deletedId);
+    if (!hasInPlan && !hasInRecent) return;
+
+    const nextPlan: MealPlan = hasInPlan
+      ? Object.fromEntries(
+          Object.entries(latestMealPlanRef.current).filter(([, rid]) => rid !== deletedId)
+        )
+      : latestMealPlanRef.current;
+    const nextRecent = hasInRecent
+      ? latestRecentIdsRef.current.filter((id) => id !== deletedId)
+      : latestRecentIdsRef.current;
+
+    if (hasInPlan) {
+      latestMealPlanRef.current = nextPlan;
+      setMealPlan(nextPlan);
+      try {
+        localStorage.setItem(mealPlanStorageKey, JSON.stringify(nextPlan));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+    if (hasInRecent) {
+      if (recentSyncTimerRef.current !== null) {
+        window.clearTimeout(recentSyncTimerRef.current);
+        recentSyncTimerRef.current = null;
+      }
+      latestRecentIdsRef.current = nextRecent;
+      setRecentRecipeIds(nextRecent);
+      try {
+        localStorage.setItem(recentStorageKey, JSON.stringify(nextRecent));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+    if (cloudEnabled && uid) {
+      void writeWorkspaceCloud(nextPlan, nextRecent);
+    }
+  };
+
   const handleDeleteRecipe = async (recipe: Recipe) => {
     if (!cloudEnabled || !uid) {
       if (recipe.photoKey.startsWith('upload_')) {
@@ -1630,6 +1671,7 @@ function RecipeBoxApp() {
       }
       setGuestRecipes((prev) => prev.filter((r) => r.id !== recipe.id));
       setGuestReviews((prev) => prev.filter((rev) => rev.recipeId !== recipe.id));
+      pruneDeletedRecipeFromWorkspace(recipe.id);
       if (selectedRecipeId === recipe.id) setSelectedRecipeId(null);
       showToast('Recipe removed.');
       return;
@@ -1653,6 +1695,7 @@ function RecipeBoxApp() {
       if (recipe.photoUrl) {
         await deleteCloudRecipeImage(recipe.photoUrl, uid);
       }
+      pruneDeletedRecipeFromWorkspace(recipe.id);
       if (selectedRecipeId === recipe.id) setSelectedRecipeId(null);
       showToast('Recipe removed.');
     } catch (error) {
