@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CalendarDays, Plus, RefreshCw, Search, ShoppingBasket, Trash2, X } from 'lucide-react';
 import {
   MEAL_SLOTS,
@@ -243,7 +244,7 @@ export function MealPlannerView({
                               }}
                               aria-label={`Change ${day} ${slot.label} recipe`}
                               title="Change recipe"
-                              className="min-h-[30px] min-w-[30px] flex items-center justify-center rounded-lg text-muted hover:text-espresso hover:bg-oat/60 cursor-pointer"
+                              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-muted hover:text-espresso hover:bg-oat/60 cursor-pointer"
                             >
                               <RefreshCw className="w-3.5 h-3.5" />
                             </button>
@@ -252,7 +253,7 @@ export function MealPlannerView({
                               onClick={() => onRemoveSlot(day, slot.id)}
                               aria-label={`Remove ${recipe.title} from ${day} ${slot.label}`}
                               title="Remove"
-                              className="min-h-[30px] min-w-[30px] flex items-center justify-center rounded-lg text-muted hover:text-[#8F2D24] hover:bg-oat/60 cursor-pointer"
+                              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-muted hover:text-[#8F2D24] hover:bg-oat/60 cursor-pointer"
                             >
                               <X className="w-3.5 h-3.5" />
                             </button>
@@ -291,8 +292,9 @@ export function MealPlannerView({
       )}
 
       {/* Recipe Picker Modal */}
-      {pickingSlot && (
-        <div
+      {pickingSlot &&
+        createPortal(
+          <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-espresso/55 backdrop-blur-sm sm:p-6 animate-soft-fade"
           role="dialog"
           aria-modal="true"
@@ -377,8 +379,9 @@ export function MealPlannerView({
               )}
             </div>
           </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </section>
   );
 }

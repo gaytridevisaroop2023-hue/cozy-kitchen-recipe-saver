@@ -225,10 +225,12 @@ service cloud.firestore {
       allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
       allow create: if isVerified() && isValidId(userId) && isValidId(recipeId) && isOwner(userId)
         && isValidRecipe(incoming(), userId)
+        && (incoming().collectionId == '' || existsAfter(/databases/$(database)/documents/users/$(userId)/collections/$(incoming().collectionId)))
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerified() && isValidId(userId) && isValidId(recipeId) && isOwner(userId)
         && isValidRecipe(incoming(), userId)
+        && (incoming().collectionId == '' || existsAfter(/databases/$(database)/documents/users/$(userId)/collections/$(incoming().collectionId)))
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
@@ -236,6 +238,7 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['isFavorite', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['timesCooked', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['collectionId', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'subtitle', 'category', 'prepMinutes', 'cookMinutes',
             'servings', 'difficulty', 'photoKey', 'photoUrl', 'cardTone',
@@ -302,6 +305,7 @@ service cloud.firestore {
       allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
       allow create: if isVerified() && isValidId(userId) && isValidId(reviewId) && isOwner(userId)
         && isValidRecipeReview(incoming(), userId)
+        && exists(/databases/$(database)/documents/users/$(userId)/recipes/$(incoming().recipeId))
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerified() && isValidId(userId) && isValidId(reviewId) && isOwner(userId)
@@ -319,6 +323,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
       allow create: if isVerified() && isValidId(shareId)
         && isValidSharedRecipe(incoming())
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid)/recipes/$(incoming().sourceRecipeId))
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerified() && isValidId(shareId)

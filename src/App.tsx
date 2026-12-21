@@ -1915,24 +1915,8 @@ function RecipeBoxApp() {
 
     const path = `users/${uid}/recipes/${recipe.id}`;
     try {
-      // Include allowed editable fields so the update matches strict Firestore rules
       await updateDoc(doc(db, 'users', uid, 'recipes', recipe.id), {
-        title: recipe.title,
-        subtitle: recipe.subtitle,
-        category: recipe.category,
-        prepMinutes: recipe.prepMinutes,
-        cookMinutes: recipe.cookMinutes,
-        servings: recipe.servings,
-        difficulty: recipe.difficulty,
-        photoKey: recipe.photoKey,
-        photoUrl: recipe.photoUrl,
-        cardTone: recipe.cardTone,
-        ingredients: recipe.ingredients,
-        steps: recipe.steps,
         notes: cleanNotes,
-        source: recipe.source,
-        collectionId: recipe.collectionId || '',
-        isFavorite: Boolean(recipe.isFavorite),
         updatedAt: serverTimestamp(),
       });
       showToast('Kitchen notes saved.');
@@ -2537,6 +2521,12 @@ function RecipeBoxApp() {
 
   return (
     <div className="min-h-screen flex flex-col bg-cream text-espresso overflow-x-clip">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-espresso-btn focus:text-milk focus:text-sm focus:font-medium focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       <Header
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
@@ -2545,7 +2535,11 @@ function RecipeBoxApp() {
         favoritesCount={totalFavorites}
       />
 
-      <main className="flex-1 w-full min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-7 pb-16 space-y-8 sm:space-y-10">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 w-full min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-7 pb-16 space-y-8 sm:space-y-10 focus:outline-none"
+      >
         {/* Warm Greeting & Sync Ribbon */}
         <div className="no-print flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-walnut-line/75 text-xs sm:text-[13px]">
           <div className="text-umber flex items-center gap-2 min-w-0 flex-1">
@@ -2877,6 +2871,7 @@ function RecipeBoxApp() {
                           <img
                             src={HERO_IMAGE_PATH}
                             alt="Warm sunlit wooden cafe table with sourdough toast, oat latte, figs, and a handwritten recipe card"
+                            loading="eager"
                             fetchPriority="high"
                             decoding="async"
                             referrerPolicy="no-referrer"

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   CheckCircle2,
@@ -150,8 +151,13 @@ export function CookingModeModal({
         setTimerRunning((r) => !r);
       }
     };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      document.body.style.overflow = prevOverflow;
+    };
   }, [onClose, stepIndex, steps.length, timerSecondsLeft, timerFinished]);
 
   useEffect(() => {
@@ -182,7 +188,7 @@ export function CookingModeModal({
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 bg-espresso/55 backdrop-blur-sm flex items-center justify-center sm:p-5 animate-soft-fade"
       role="dialog"
@@ -503,6 +509,7 @@ export function CookingModeModal({
           )}
         </footer>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

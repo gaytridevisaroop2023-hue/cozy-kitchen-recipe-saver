@@ -47,6 +47,7 @@ export function Header({
               <button
                 key={item.id}
                 type="button"
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => onSelectTab(item.id)}
                 className={`relative h-full inline-flex items-center whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   isActive ? 'text-espresso' : 'text-umber hover:text-espresso'
@@ -90,7 +91,7 @@ export function Header({
       {/* Responsive Mobile & Tablet Navigation Row (same text links & underline as desktop) */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden border-t border-walnut-line/65 px-3.5 sm:px-6 flex items-center sm:justify-center gap-5 sm:gap-7 overflow-x-auto no-scrollbar h-10 text-[13px] font-medium w-full"
+        className="lg:hidden border-t border-walnut-line/65 px-3 sm:px-6 flex items-center justify-between sm:justify-center gap-3 sm:gap-7 overflow-x-auto no-scrollbar h-11 text-[12px] sm:text-[13px] font-medium w-full"
       >
         {NAV_ITEMS.map((item) => {
           const isActive = activeTab === item.id;
@@ -98,6 +99,7 @@ export function Header({
             <button
               key={item.id}
               type="button"
+              aria-current={isActive ? 'page' : undefined}
               onClick={() => onSelectTab(item.id)}
               className={`relative h-full inline-flex items-center whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 isActive ? 'text-espresso' : 'text-umber hover:text-espresso'
