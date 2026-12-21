@@ -86,7 +86,7 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
 - **Hardened Storage Rules (`storage.rules`)** restricting uploads and directory listing to verified owners under `/users/{userId}/recipes/{imageFile}` (JPEG/PNG/WebP, max 5 MB) while permitting single-object `get` reads by exact download URL for shared recipe cards
 - **Safe Public-by-Link Sharing** where `/sharedRecipes/{shareId}` allows single-document `get` by exact ID while blocking collection listing/scraping by non-owners
 - **Keyboard & Screen Reader Accessibility** with a skip-to-main-content link, `aria-current="page"` navigation indicators, accessible form validation alerts, arrow-key star ratings, and `Escape` modal dismissal
-- **Automated Unit & End-to-End Test Suite** powered by **Vitest** + **React Testing Library** (42 tests across 13 files) and **Playwright** E2E tests covering auth modal validation, recipe CRUD, reviews, meal planning, smart grocery merging, accessibility, and mobile overflow checks
+- **Automated Unit & End-to-End Test Suite** powered by **Vitest** + **React Testing Library** (50 tests across 14 files, including Firestore/Storage security rule invariants) and **Playwright** E2E tests covering auth modal validation, recipe CRUD, reviews, favourites, meal planning, smart grocery merging, accessibility, and mobile overflow checks
 - **Unified Responsive Design** preserving the exact cafe-inspired navigation and layout across mobile, tablet, and desktop viewports
 
 ---
