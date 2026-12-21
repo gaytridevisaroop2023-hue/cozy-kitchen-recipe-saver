@@ -2682,7 +2682,11 @@ function RecipeBoxApp() {
         {/* ---------- SHARED RECIPE VIEW ---------- */}
         {incomingShareId || incomingLocalSharePayload ? (
           sharedLoading ? (
-            <div className="py-20 px-6 rounded-3xl bg-milk border border-walnut-line text-center text-sm text-umber animate-pulse">
+            <div
+              role="status"
+              aria-live="polite"
+              className="py-20 px-6 rounded-3xl bg-milk border border-walnut-line text-center text-sm text-umber animate-pulse"
+            >
               Opening shared recipe card...
             </div>
           ) : viewedSharedRecipe ? (

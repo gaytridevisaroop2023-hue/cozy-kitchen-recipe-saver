@@ -59,7 +59,7 @@ export function ShareRecipeModal({
     return buildLocalShareUrl(recipe, authorName);
   }, [cloudEnabled, shareId, recipe, authorName]);
 
-  const hasLocalUpload = isUploadedPhotoKey(recipe.photoKey);
+  const hasLocalUpload = isUploadedPhotoKey(recipe.photoKey) && !recipe.photoUrl;
 
   const handleGenerateOrUpdate = async () => {
     setError(null);
@@ -91,11 +91,14 @@ export function ShareRecipeModal({
   };
 
   const handleCopyText = async () => {
+    setError(null);
     const text = buildReadableRecipeText(recipe, shareUrl || undefined);
     const ok = await copyToClipboard(text);
     if (ok) {
       setCopiedText(true);
       window.setTimeout(() => setCopiedText(false), 2400);
+    } else {
+      setError('Could not copy recipe text right now. Please try again.');
     }
   };
 
