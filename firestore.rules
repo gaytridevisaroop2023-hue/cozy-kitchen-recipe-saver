@@ -25,6 +25,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidShareId(id) {
+      return id is string && id.size() >= 16 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -166,6 +170,7 @@ service cloud.firestore {
         data.servings is number && data.servings >= 1 && data.servings <= 48 &&
         isValidDifficulty(data.difficulty) &&
         data.photoKey is string && data.photoKey.size() >= 1 && data.photoKey.size() <= 64 && data.photoKey.matches('^[a-zA-Z0-9_\\-]+$') &&
+        !data.photoKey.matches('^upload_.*') &&
         isSafePhotoUrl(data.photoUrl) &&
         isValidTone(data.cardTone) &&
         isValidIngredientList(data.ingredients) &&
@@ -319,14 +324,14 @@ service cloud.firestore {
     }
 
     match /sharedRecipes/{shareId} {
-      allow get: if isValidId(shareId);
+      allow get: if isValidShareId(shareId);
       allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
-      allow create: if isVerified() && isValidId(shareId)
+      allow create: if isVerified() && isValidShareId(shareId)
         && isValidSharedRecipe(incoming())
         && exists(/databases/$(database)/documents/users/$(request.auth.uid)/recipes/$(incoming().sourceRecipeId))
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerified() && isValidId(shareId)
+      allow update: if isVerified() && isValidShareId(shareId)
         && isValidSharedRecipe(incoming())
         && incoming().ownerId == existing().ownerId
         && incoming().sourceRecipeId == existing().sourceRecipeId
@@ -337,7 +342,7 @@ service cloud.firestore {
           'servings', 'difficulty', 'photoKey', 'photoUrl', 'cardTone',
           'ingredients', 'steps', 'notes', 'source', 'updatedAt'
         ]);
-      allow delete: if isVerified() && isValidId(shareId) && isOwner(existing().ownerId);
+      allow delete: if isVerified() && isValidShareId(shareId) && isOwner(existing().ownerId);
     }
   }
 }

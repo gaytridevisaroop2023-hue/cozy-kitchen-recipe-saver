@@ -14,10 +14,13 @@ const VALID_DIFFICULTIES = new Set<RecipeDifficulty>(['Easy', 'Moderate', 'Weeke
 
 export function generateShareId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-    const bytes = new Uint8Array(12);
+    const bytes = new Uint8Array(16);
     crypto.getRandomValues(bytes);
     const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
     return `sh-${hex}`;
+  }
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `sh-${crypto.randomUUID().replace(/-/g, '')}`;
   }
   const part1 = Math.random().toString(36).slice(2, 12);
   const part2 = Math.random().toString(36).slice(2, 12);

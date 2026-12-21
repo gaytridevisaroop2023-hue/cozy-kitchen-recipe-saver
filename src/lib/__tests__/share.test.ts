@@ -3,6 +3,7 @@ import {
   buildLocalShareUrl,
   buildReadableRecipeText,
   decodeLocalSharePayload,
+  generateShareId,
   sanitizePhotoKeyForSharing,
 } from '../share';
 import type { Recipe } from '../../types/recipe';
@@ -61,5 +62,23 @@ describe('share helpers', () => {
     expect(text).toContain('Chicken Biryani');
     expect(text).toContain('2 cups basmati rice');
     expect(text).toContain('View recipe: https://example.com/#share=123');
+  });
+
+  it('generates unique high-entropy share IDs compatible with Firestore rules', () => {
+    const id1 = generateShareId();
+    const id2 = generateShareId();
+    expect(id1).not.toBe(id2);
+    expect(id1.length).toBeGreaterThanOrEqual(35);
+    expect(id1).toMatch(/^sh-[a-zA-Z0-9_-]+$/);
+  });
+
+  it('strips unsafe javascript: photo URLs from encoded share payloads', () => {
+    const unsafeRecipe: Recipe = {
+      ...sampleRecipe,
+      photoUrl: 'javascript:alert(1)',
+    };
+    const url = buildLocalShareUrl(unsafeRecipe, 'Ayesha');
+    const decoded = decodeLocalSharePayload(url.split('#shared=')[1]);
+    expect(decoded?.photoUrl).toBe('');
   });
 });

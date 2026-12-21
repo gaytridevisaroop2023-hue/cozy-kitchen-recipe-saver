@@ -346,6 +346,7 @@ function RecipeBoxApp() {
   const [syncRetryKey, setSyncRetryKey] = useState(0);
 
   const toastTimerRef = useRef<number | null>(null);
+  const prevAuthUidRef = useRef<string | null>(null);
   const showToast = (msg: string) => {
     setToast(msg);
     if (toastTimerRef.current !== null) {
@@ -482,14 +483,19 @@ function RecipeBoxApp() {
     testConnection();
   }, []);
 
-  // Auth listener
+  // Auth listener — strictly clears previous user's state & modals on logout or account switch
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
-      setUser(nextUser);
-      setEmailVerifiedState(Boolean(nextUser?.emailVerified));
-      setCloudSyncError(null);
-      setAuthReady(true);
-      if (!nextUser) {
+      const nextUid = nextUser?.uid ?? null;
+      const prevUid = prevAuthUidRef.current;
+      const switchedAccount = prevUid !== null && prevUid !== nextUid;
+      prevAuthUidRef.current = nextUid;
+
+      if (!nextUser || switchedAccount) {
+        if (recentSyncTimerRef.current !== null) {
+          window.clearTimeout(recentSyncTimerRef.current);
+          recentSyncTimerRef.current = null;
+        }
         setProfile(null);
         setCloudRecipes([]);
         setCloudNotebooks([]);
@@ -500,7 +506,21 @@ function RecipeBoxApp() {
         setCloudRecipesLoaded(false);
         workspaceDocExistsRef.current = false;
         lastSyncedRecentJsonRef.current = '';
+        if (switchedAccount) {
+          setSelectedRecipeId(null);
+          setSelectedNotebookId(null);
+          setProfileModalOpen(false);
+          setEditorOpen(false);
+          setEditingRecipe(null);
+          setShareModalRecipe(null);
+          setActiveTab('recipes');
+        }
       }
+
+      setUser(nextUser);
+      setEmailVerifiedState(Boolean(nextUser?.emailVerified));
+      setCloudSyncError(null);
+      setAuthReady(true);
     });
     return unsubscribe;
   }, []);
@@ -1318,10 +1338,31 @@ function RecipeBoxApp() {
   };
 
   const handleSignOut = async () => {
+    const signingOutUid = auth.currentUser?.uid ?? uid;
     try {
+      if (recentSyncTimerRef.current !== null) {
+        window.clearTimeout(recentSyncTimerRef.current);
+        recentSyncTimerRef.current = null;
+      }
       await signOut(auth);
+      if (signingOutUid) {
+        try {
+          localStorage.removeItem(`cupboard_meal_plan_v1_${signingOutUid}`);
+          localStorage.removeItem(`cupboard_recent_recipes_v1_${signingOutUid}`);
+        } catch {
+          // Ignore storage access errors
+        }
+      }
+      setProfileModalOpen(false);
+      setEditorOpen(false);
+      setEditingRecipe(null);
+      setShareModalRecipe(null);
       setSelectedRecipeId(null);
       setSelectedNotebookId(null);
+      setSearchQuery('');
+      setIngredientInput('');
+      setSelectedCategory('All');
+      setSelectedDietaryFilters([]);
       setActiveTab('recipes');
       showToast('Signed out. Showing your local recipe box.');
     } catch {
@@ -1488,12 +1529,28 @@ function RecipeBoxApp() {
       });
 
       const recipesToMove = customLocalRecipes.slice(0, 20);
+      const queuedRecipeIds = new Set<string>();
       recipesToMove.forEach((rec) => {
         const id = isValidIdString(rec.id) ? rec.id : makeDocId('rec');
         const mappedCollectionId =
           rec.collectionId && notebookIdMap.has(rec.collectionId)
             ? notebookIdMap.get(rec.collectionId) || ''
             : '';
+        const cleanIngredients = rec.ingredients
+          .filter((ing) => ing && typeof ing.name === 'string' && ing.name.trim().length > 0)
+          .slice(0, BLUEPRINT_LIMITS.ingredientsMax)
+          .map((ing) => ({
+            amount: String(ing.amount ?? '').slice(0, 24),
+            unit: String(ing.unit ?? '').slice(0, 24),
+            name: String(ing.name).trim().slice(0, 120),
+          }));
+        const cleanSteps = rec.steps
+          .filter((st) => typeof st === 'string' && st.trim().length > 0)
+          .slice(0, BLUEPRINT_LIMITS.stepsMax)
+          .map((st) => st.trim().slice(0, 600));
+        if (cleanIngredients.length === 0 || cleanSteps.length === 0) return;
+
+        queuedRecipeIds.add(rec.id);
         batch.set(doc(db, 'users', uid, 'recipes', id), {
           ownerId: uid,
           title: rec.title.slice(0, BLUEPRINT_LIMITS.titleMax),
@@ -1504,10 +1561,12 @@ function RecipeBoxApp() {
           servings: rec.servings,
           difficulty: rec.difficulty,
           photoKey: rec.photoKey,
-          photoUrl: rec.photoUrl,
+          photoUrl: isSafePhotoUrl(rec.photoUrl)
+            ? rec.photoUrl.trim().slice(0, BLUEPRINT_LIMITS.photoUrlMax)
+            : '',
           cardTone: rec.cardTone,
-          ingredients: rec.ingredients.slice(0, BLUEPRINT_LIMITS.ingredientsMax),
-          steps: rec.steps.slice(0, BLUEPRINT_LIMITS.stepsMax),
+          ingredients: cleanIngredients,
+          steps: cleanSteps,
           notes: rec.notes.slice(0, BLUEPRINT_LIMITS.notesMax),
           source: rec.source.slice(0, BLUEPRINT_LIMITS.sourceMax),
           collectionId: mappedCollectionId,
@@ -1531,9 +1590,8 @@ function RecipeBoxApp() {
       });
 
       await batch.commit();
-      if (recipesToMove.length > 0) {
-        const movedRecipeIds = new Set(recipesToMove.map((r) => r.id));
-        setGuestRecipes((prev) => prev.filter((r) => !movedRecipeIds.has(r.id)));
+      if (queuedRecipeIds.size > 0) {
+        setGuestRecipes((prev) => prev.filter((r) => !queuedRecipeIds.has(r.id)));
       }
       if (localNotebooks.length > 0) {
         const movedNotebookIds = new Set(localNotebooks.map((n) => n.id));
@@ -1543,7 +1601,7 @@ function RecipeBoxApp() {
         const movedGroceryIds = new Set(localGroceries.map((g) => g.id));
         setGuestGroceries((prev) => prev.filter((g) => !movedGroceryIds.has(g.id)));
       }
-      const totalMoved = recipesToMove.length + localNotebooks.length + localGroceries.length;
+      const totalMoved = queuedRecipeIds.size + localNotebooks.length + localGroceries.length;
       showToast(`Moved ${totalMoved} local ${totalMoved === 1 ? 'item' : 'items'} to your cloud box.`);
     } catch (error) {
       reportCloudError(
