@@ -13,6 +13,6 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
-    exclude: ['node_modules', 'dist', '.git', 'e2e', 'playwright-report', 'test-results'],
+    exclude: ['node_modules', 'dist', '.git', 'e2e', 'playwright-report', 'test-results', '**/*.rules.test.ts'],
   },
 });

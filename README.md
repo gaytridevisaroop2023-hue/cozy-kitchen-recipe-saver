@@ -82,11 +82,11 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
 - **Read-Only Shared Recipe View** accessible without signing in, complete with serving scaling, checklists, copy link, print, and a **Save copy** action
 
 ### Database Security, Accessibility, Testing & Reliability
-- **Hardened Private-by-Default Firestore Rules** enforcing strict schema validation, owner-only reads/lists/writes under `/users/{userId}/...`, relational ownership checks (recipes must reference valid user collections; reviews must reference existing user recipes; shared recipes must reference an existing owner recipe), minimal note-only updates, and server-verified timestamps
-- **Hardened Storage Rules (`storage.rules`)** restricting uploads and directory listing to verified owners under `/users/{userId}/recipes/{imageFile}` (JPEG/PNG/WebP, max 5 MB) while permitting single-object `get` reads by exact download URL for shared recipe cards
+- **Hardened Private-by-Default Firestore Rules** enforcing strict schema validation (including every ingredient `0..39` and every cooking step `0..29`), owner-only reads/lists/writes under `/users/{userId}/...`, relational ownership checks (recipes must reference valid user collections; reviews must reference existing user recipes; shared recipes must reference an existing owner recipe), minimal note-only updates, and server-verified timestamps
+- **Hardened Storage Rules (`storage.rules`)** restricting direct `get`, `list`, uploads, and deletes to owners under `/users/{userId}/recipes/{imageFile}` (JPEG/PNG/WebP, max 5 MB, verified email required for writes/list/delete). Tokenized `getDownloadURL()` links used in shared recipes remain viewable by link holders until deleted or revoked in Firebase Console.
 - **Safe Public-by-Link Sharing** where `/sharedRecipes/{shareId}` allows single-document `get` by exact ID while blocking collection listing/scraping by non-owners
 - **Keyboard & Screen Reader Accessibility** with a skip-to-main-content link, `aria-current="page"` navigation indicators, accessible form validation alerts, arrow-key star ratings, and `Escape` modal dismissal
-- **Automated Unit & End-to-End Test Suite** powered by **Vitest** + **React Testing Library** (50 tests across 14 files, including Firestore/Storage security rule invariants) and **Playwright** E2E tests covering auth modal validation, recipe CRUD, reviews, favourites, meal planning, smart grocery merging, accessibility, and mobile overflow checks
+- **Automated Unit, Rules & End-to-End Test Suite** powered by **Vitest** + **React Testing Library** (51 tests across 14 files, including Firestore/Storage security rule invariants), **Firebase Emulator rules tests** (`firestore.rules.test.ts`, runnable via `npm run test:rules` with Java installed), and **Playwright** E2E tests (8 passed, 1 skipped without live Firebase Auth credentials) covering auth modal validation, recipe CRUD, reviews, favourites, meal planning, smart grocery merging, accessibility, and mobile overflow checks
 - **Unified Responsive Design** preserving the exact cafe-inspired navigation and layout across mobile, tablet, and desktop viewports
 
 ---
@@ -132,8 +132,11 @@ This project demonstrates end-to-end modern frontend engineering, client-side st
 ├── docs/screenshots/         # Actual desktop & mobile browser screenshots
 ├── e2e/                      # Playwright end-to-end & mobile layout specs
 ├── firebase-blueprint.json   # Data schema blueprint for Firestore collections
+├── firebase.json             # Firebase Emulator configuration (Firestore & Storage)
 ├── firestore.rules           # Hardened role-free owner & link-sharing security rules
+├── firestore.rules.test.ts   # Firebase Emulator tests for Firestore & Storage rules
 ├── playwright.config.ts      # Playwright desktop & mobile Chromium configuration
+├── security_spec.md          # Security invariants, attack cases & URL privacy notes
 ├── server.ts                 # Express server (Vite middleware in dev + /api/import-recipe)
 ├── storage.rules             # Owner-scoped Firebase Cloud Storage image rules
 ├── index.html                # HTML entry point, Google Fonts & PWA meta tags
@@ -225,6 +228,7 @@ Then open [http://localhost:3000](http://localhost:3000) in your browser.
 | `npm test` | Runs the Vitest + React Testing Library test suite once |
 | `npm run test:watch` | Runs unit tests in interactive watch mode |
 | `npm run test:e2e` | Runs the Playwright Chromium desktop & mobile E2E suite against `dist/` (requires `npx playwright install chromium` once) |
+| `npm run test:rules` | Runs `firestore.rules.test.ts` against the local Firebase Firestore & Storage Emulators (requires Java) |
 | `npm run clean` | Removes build output artifacts |
 
 > **Live Firebase Auth E2E Testing:** The Playwright authentication test validates sign-in, signup, password reset, and keyboard controls without requiring credentials. To include the optional live Firebase email/password login roundtrip, pass `E2E_TEST_EMAIL` and `E2E_TEST_PASSWORD` environment variables when running `npm run test:e2e`.
@@ -235,13 +239,13 @@ Then open [http://localhost:3000](http://localhost:3000) in your browser.
 
 - **Automatic Unit Conversion** between US (cups/oz/tbsp) and Metric (g/ml/kg) using the saved profile preference
 - **Additional Dietary Tags** (e.g., Gluten-Free, Nut-Free, Custom User Tags)
-- **Firebase Rules Emulator Tests** to exercise `firestore.rules` and `storage.rules` in CI
+- **CI Integration for Emulator Rules Tests** to run `npm run test:rules` automatically on every pull request
 
 ---
 
 ## Security Note
 
-This project follows owner-scoped Firestore access rules (`firestore.rules`) with strict field validation, server-side timestamps, and zero hardcoded secret API keys. If you fork or deploy this project publicly, always review and verify your Firebase security rules and authorized domains before opening it to a wide audience.
+This project follows owner-scoped Firestore (`firestore.rules`) and Storage (`storage.rules`) access rules with strict per-element validation, server-side timestamps, and zero hardcoded secret API keys. **Shared image download URLs:** URLs generated by Firebase `getDownloadURL()` include a long-lived bearer token (`?alt=media&token=...`) that allows anyone holding the link to fetch the image directly (bypassing Storage rules) until the photo is deleted or its token is revoked in the Firebase Console. Revoking a shared recipe link removes `/sharedRecipes/{shareId}` but does not invalidate a previously copied image URL. See `security_spec.md` for full details. If you fork or deploy this project publicly, always review and verify your Firebase security rules and authorized domains before opening it to a wide audience.
 
 ---
 

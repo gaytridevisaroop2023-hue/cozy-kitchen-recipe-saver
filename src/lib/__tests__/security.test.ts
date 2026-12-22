@@ -88,7 +88,21 @@ describe('Firestore and Storage security rule invariants', () => {
     expect(section).toMatch(/allow delete:\s*if isVerified\(\) && isValidShareId\(shareId\) && isOwner\(existing\(\)\.ownerId\);/);
   });
 
-  it('restricts Storage listing, uploads, and deletes to verified owners with size/type limits', () => {
+  it('validates every ingredient (0..39) and every cooking step (0..29) in Firestore rules', () => {
+    expect(firestoreRules).toMatch(/function isValidIngredients0To9\(items, size\)/);
+    expect(firestoreRules).toMatch(/function isValidIngredients10To19\(items, size\)/);
+    expect(firestoreRules).toMatch(/function isValidIngredients20To29\(items, size\)/);
+    expect(firestoreRules).toMatch(/function isValidIngredients30To39\(items, size\)/);
+    expect(firestoreRules).toMatch(/isValidIngredient\(items\[39\]\)/);
+    expect(firestoreRules).toMatch(/function isValidSteps0To9\(steps, size\)/);
+    expect(firestoreRules).toMatch(/function isValidSteps10To19\(steps, size\)/);
+    expect(firestoreRules).toMatch(/function isValidSteps20To29\(steps, size\)/);
+    expect(firestoreRules).toMatch(/isValidStep\(steps\[29\]\)/);
+  });
+
+  it('restricts Storage reads, listing, uploads, and deletes to owners with size/type limits', () => {
+    expect(storageRules).not.toMatch(/allow get:\s*if true;/);
+    expect(storageRules).toMatch(/allow get:\s*if request\.auth != null[\s\S]*?request\.auth\.uid == userId;/);
     expect(storageRules).toMatch(/allow list:[\s\S]*?request\.auth\.uid == userId[\s\S]*?email_verified == true/);
     expect(storageRules).toMatch(/allow create, update:[\s\S]*?5 \* 1024 \* 1024[\s\S]*?image\/\(jpeg\|png\|webp\)/);
     expect(storageRules).toMatch(/allow delete:[\s\S]*?request\.auth\.uid == userId[\s\S]*?email_verified == true/);

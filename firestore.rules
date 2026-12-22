@@ -57,25 +57,139 @@ service cloud.firestore {
       );
     }
 
+    function isValidIngredientFields(item) {
+      let keys = item.keys();
+      return keys.size() == 3 &&
+        keys.hasOnly(['amount', 'unit', 'name']) &&
+        item.amount is string && item.amount.matches('(?s)^.{0,24}$') &&
+        item.unit is string && item.unit.matches('(?s)^.{0,24}$') &&
+        item.name is string && item.name.matches('(?s)^.{1,120}$');
+    }
+
+    function isValidIngredient(item) {
+      return item is map && isValidIngredientFields(item);
+    }
+
+    function isValidIngredients0To9(items, size) {
+      return isValidIngredient(items[0]) &&
+        (size <= 1 || isValidIngredient(items[1])) &&
+        (size <= 2 || isValidIngredient(items[2])) &&
+        (size <= 3 || isValidIngredient(items[3])) &&
+        (size <= 4 || isValidIngredient(items[4])) &&
+        (size <= 5 || isValidIngredient(items[5])) &&
+        (size <= 6 || isValidIngredient(items[6])) &&
+        (size <= 7 || isValidIngredient(items[7])) &&
+        (size <= 8 || isValidIngredient(items[8])) &&
+        (size <= 9 || isValidIngredient(items[9]));
+    }
+
+    function isValidIngredients10To19(items, size) {
+      return isValidIngredient(items[10]) &&
+        (size <= 11 || isValidIngredient(items[11])) &&
+        (size <= 12 || isValidIngredient(items[12])) &&
+        (size <= 13 || isValidIngredient(items[13])) &&
+        (size <= 14 || isValidIngredient(items[14])) &&
+        (size <= 15 || isValidIngredient(items[15])) &&
+        (size <= 16 || isValidIngredient(items[16])) &&
+        (size <= 17 || isValidIngredient(items[17])) &&
+        (size <= 18 || isValidIngredient(items[18])) &&
+        (size <= 19 || isValidIngredient(items[19]));
+    }
+
+    function isValidIngredients20To29(items, size) {
+      return isValidIngredient(items[20]) &&
+        (size <= 21 || isValidIngredient(items[21])) &&
+        (size <= 22 || isValidIngredient(items[22])) &&
+        (size <= 23 || isValidIngredient(items[23])) &&
+        (size <= 24 || isValidIngredient(items[24])) &&
+        (size <= 25 || isValidIngredient(items[25])) &&
+        (size <= 26 || isValidIngredient(items[26])) &&
+        (size <= 27 || isValidIngredient(items[27])) &&
+        (size <= 28 || isValidIngredient(items[28])) &&
+        (size <= 29 || isValidIngredient(items[29]));
+    }
+
+    function isValidIngredients30To39(items, size) {
+      return isValidIngredient(items[30]) &&
+        (size <= 31 || isValidIngredient(items[31])) &&
+        (size <= 32 || isValidIngredient(items[32])) &&
+        (size <= 33 || isValidIngredient(items[33])) &&
+        (size <= 34 || isValidIngredient(items[34])) &&
+        (size <= 35 || isValidIngredient(items[35])) &&
+        (size <= 36 || isValidIngredient(items[36])) &&
+        (size <= 37 || isValidIngredient(items[37])) &&
+        (size <= 38 || isValidIngredient(items[38])) &&
+        (size <= 39 || isValidIngredient(items[39]));
+    }
+
+    function isValidIngredientListItems(items, size) {
+      return isValidIngredients0To9(items, size) &&
+        (size <= 10 || isValidIngredients10To19(items, size)) &&
+        (size <= 20 || isValidIngredients20To29(items, size)) &&
+        (size <= 30 || isValidIngredients30To39(items, size));
+    }
+
     function isValidIngredientList(items) {
       return items is list &&
         items.size() >= 1 &&
         items.size() <= 40 &&
-        items[0] is map &&
-        items[0].keys().hasAll(['amount', 'unit', 'name']) &&
-        items[0].keys().hasOnly(['amount', 'unit', 'name']) &&
-        items[0].amount is string && items[0].amount.size() <= 24 &&
-        items[0].unit is string && items[0].unit.size() <= 24 &&
-        items[0].name is string && items[0].name.size() >= 1 && items[0].name.size() <= 120;
+        isValidIngredientListItems(items, items.size());
+    }
+
+    function isValidStep(step) {
+      return step is string && step.matches('(?s)^.{1,600}$');
+    }
+
+    function isValidSteps0To9(steps, size) {
+      return isValidStep(steps[0]) &&
+        (size <= 1 || isValidStep(steps[1])) &&
+        (size <= 2 || isValidStep(steps[2])) &&
+        (size <= 3 || isValidStep(steps[3])) &&
+        (size <= 4 || isValidStep(steps[4])) &&
+        (size <= 5 || isValidStep(steps[5])) &&
+        (size <= 6 || isValidStep(steps[6])) &&
+        (size <= 7 || isValidStep(steps[7])) &&
+        (size <= 8 || isValidStep(steps[8])) &&
+        (size <= 9 || isValidStep(steps[9]));
+    }
+
+    function isValidSteps10To19(steps, size) {
+      return isValidStep(steps[10]) &&
+        (size <= 11 || isValidStep(steps[11])) &&
+        (size <= 12 || isValidStep(steps[12])) &&
+        (size <= 13 || isValidStep(steps[13])) &&
+        (size <= 14 || isValidStep(steps[14])) &&
+        (size <= 15 || isValidStep(steps[15])) &&
+        (size <= 16 || isValidStep(steps[16])) &&
+        (size <= 17 || isValidStep(steps[17])) &&
+        (size <= 18 || isValidStep(steps[18])) &&
+        (size <= 19 || isValidStep(steps[19]));
+    }
+
+    function isValidSteps20To29(steps, size) {
+      return isValidStep(steps[20]) &&
+        (size <= 21 || isValidStep(steps[21])) &&
+        (size <= 22 || isValidStep(steps[22])) &&
+        (size <= 23 || isValidStep(steps[23])) &&
+        (size <= 24 || isValidStep(steps[24])) &&
+        (size <= 25 || isValidStep(steps[25])) &&
+        (size <= 26 || isValidStep(steps[26])) &&
+        (size <= 27 || isValidStep(steps[27])) &&
+        (size <= 28 || isValidStep(steps[28])) &&
+        (size <= 29 || isValidStep(steps[29]));
+    }
+
+    function isValidStepListItems(steps, size) {
+      return isValidSteps0To9(steps, size) &&
+        (size <= 10 || isValidSteps10To19(steps, size)) &&
+        (size <= 20 || isValidSteps20To29(steps, size));
     }
 
     function isValidStepList(steps) {
       return steps is list &&
         steps.size() >= 1 &&
         steps.size() <= 30 &&
-        steps[0] is string &&
-        steps[0].size() >= 1 &&
-        steps[0].size() <= 600;
+        isValidStepListItems(steps, steps.size());
     }
 
     function isValidUserProfile(data, userId) {
