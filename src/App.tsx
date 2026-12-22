@@ -507,6 +507,18 @@ function RecipeBoxApp() {
         workspaceDocExistsRef.current = false;
         lastSyncedRecentJsonRef.current = '';
         if (switchedAccount) {
+          if (prevUid) {
+            try {
+              localStorage.removeItem(`cupboard_meal_plan_v1_${prevUid}`);
+              localStorage.removeItem(`cupboard_recent_recipes_v1_${prevUid}`);
+            } catch {
+              // Ignore storage access errors
+            }
+          }
+          setMealPlan({});
+          setRecentRecipeIds([]);
+          latestMealPlanRef.current = {};
+          latestRecentIdsRef.current = [];
           setSelectedRecipeId(null);
           setSelectedNotebookId(null);
           setProfileModalOpen(false);
